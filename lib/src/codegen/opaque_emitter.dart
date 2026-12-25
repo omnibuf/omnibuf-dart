@@ -59,7 +59,7 @@ void emitOpaqueMessage(
     } else if (ctx.isMessageType(f)) {
       _emitOpaqueSubMsgAccessors(sb, f, fname, oneofName, ctx);
     } else {
-      _emitOpaqueScalarAccessors(sb, f, fname, oneofName);
+      _emitOpaqueScalarAccessors(sb, f, fname, oneofName, ctx);
     }
   }
 
@@ -391,8 +391,10 @@ void _emitOpaqueScalarAccessors(
   ProtoFieldDescriptor f,
   String fname,
   String? oneofName,
+  CodegenContext ctx,
 ) {
   final dt = dartScalarType(f.type);
+  final defExpr = ctx.fieldDefaultExpr(f);
 
   if (oneofName != null) {
     sb.writeln('  bool get has_$fname => which_$oneofName == ${f.number};');
@@ -414,36 +416,39 @@ void _emitOpaqueScalarAccessors(
   sb.writeln('    if (hasPatch(${f.number})) {');
   sb.writeln('      final p = getPatch(${f.number});');
   sb.writeln(
-    '      if (p == null || p.isEmpty) return ${defaultScalarExpr(f.type)};',
+    '      if (p == null || p.isEmpty) return $defExpr;',
   );
   sb.writeln('      final r = ob.OmniBufReader(p);');
   sb.writeln('      final tag = r.readTag();');
   sb.writeln('      final wt = tag & 0x0F;');
   if (f.type == PbType.boolType) {
-    sb.writeln('      return wt == ob.WireType.boolTrue;');
+    sb.writeln('      if (wt == ob.WireType.boolTrue) return true;');
+    sb.writeln('      if (wt == ob.WireType.boolFalse) return false;');
+    sb.writeln('      return $defExpr;');
   } else {
     sb.writeln(
-      '      if (wt != ${wireTypeConst(f.type)}) { return ${defaultScalarExpr(f.type)}; }',
+      '      if (wt != ${wireTypeConst(f.type)}) { return $defExpr; }',
     );
     sb.writeln('      return ${readScalarExpr('r', f.type)};');
   }
   sb.writeln('    }');
   if (oneofName != null) {
     sb.writeln(
-      '    if (which_$oneofName != ${f.number}) { return ${defaultScalarExpr(f.type)}; }',
+      '    if (which_$oneofName != ${f.number}) { return $defExpr; }',
     );
   }
   if (f.type == PbType.boolType) {
     sb.writeln(
       '    final wt = ob.findLastBoolField(rawBytes, ${f.number});',
     );
+    sb.writeln('    if (wt == null) return $defExpr;');
     sb.writeln('    return wt == ob.WireType.boolTrue;');
   } else {
     sb.writeln(
       '    final hit = ob.findLastFieldWithWireType(rawBytes, ${f.number}, ${wireTypeConst(f.type)});',
     );
     sb.writeln(
-      '    if (hit == null) return ${defaultScalarExpr(f.type)};',
+      '    if (hit == null) return $defExpr;',
     );
     sb.writeln('    final (start, end, _) = hit;');
     sb.writeln('    final r = ob.OmniBufReader(rawBytes, start, end);');

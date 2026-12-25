@@ -11,6 +11,7 @@ CodeGeneratorResponse generateOmniBufDart(CodeGeneratorRequest req) {
     final targetSet = req.fileToGenerate.toSet();
     final closedEnums = collectEnumClosedMap(req.protoFiles);
     final enumValues = collectEnumValuesMap(req.protoFiles);
+    final enumFirstValues = collectEnumFirstValueMap(req.protoFiles);
 
     for (final file in req.protoFiles) {
       if (targetSet.isNotEmpty && !targetSet.contains(file.name)) continue;
@@ -82,7 +83,14 @@ CodeGeneratorResponse generateOmniBufDart(CodeGeneratorRequest req) {
     for (final f in req.protoFiles) {
       if (targetSet.isNotEmpty && !targetSet.contains(f.name)) continue;
       final outName = outputFileName(f.name);
-      final content = _generateFile(f, mapEntries, typeRegistry, knownFiles);
+      final content = _generateFile(
+        f,
+        mapEntries,
+        typeRegistry,
+        knownFiles,
+        enumValues,
+        enumFirstValues,
+      );
       resp.files
           .add(CodeGeneratorResponseFile(name: outName, content: content));
     }
@@ -99,6 +107,8 @@ String _generateFile(
   Map<String, ProtoMessageDescriptor> mapEntries,
   Map<String, TypeRef> typeRegistry,
   Set<String> knownFiles,
+  Map<String, Map<String, int>> enumValues,
+  Map<String, int> enumFirstValues,
 ) {
   final sb = StringBuffer();
   sb.writeln('// GENERATED CODE - DO NOT MODIFY BY HAND.');
@@ -125,6 +135,8 @@ String _generateFile(
     mapEntries: mapEntries,
     typeRegistry: typeRegistry,
     depAliases: depAliases,
+    enumValues: enumValues,
+    enumFirstValues: enumFirstValues,
   );
 
   final body = StringBuffer();

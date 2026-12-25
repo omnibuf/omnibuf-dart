@@ -326,6 +326,56 @@ String defaultScalarExpr(int pbType) {
   }
 }
 
+/// Formats a Dart `double` literal preserving `-0.0`, `inf`, `-inf`, and `nan`.
+String dartDoubleLiteral(double v) {
+  if (v.isNaN) return 'double.nan';
+  if (v.isInfinite) {
+    return v.isNegative ? 'double.negativeInfinity' : 'double.infinity';
+  }
+  if (v == 0.0) {
+    return v.isNegative ? '-0.0' : '0.0';
+  }
+  return v.toString();
+}
+
+/// Formats [s] as a single-quoted pure-ASCII Dart string literal with full
+/// escaping of `\`, `'`, `$`, control characters, and non-ASCII Unicode scalars.
+String escapeDartStringLiteral(String s) {
+  final sb = StringBuffer("'");
+  for (final cp in s.runes) {
+    switch (cp) {
+      case 0x5C: // \
+        sb.write(r'\\');
+      case 0x27: // '
+        sb.write(r"\'");
+      case 0x24: // $
+        sb.write(r'\$');
+      case 0x0A: // \n
+        sb.write(r'\n');
+      case 0x0D: // \r
+        sb.write(r'\r');
+      case 0x09: // \t
+        sb.write(r'\t');
+      default:
+        if (cp >= 0x20 && cp <= 0x7E) {
+          sb.writeCharCode(cp);
+        } else if (cp < 0x20 || cp == 0x7F) {
+          sb.write(r'\x');
+          sb.write(cp.toRadixString(16).padLeft(2, '0'));
+        } else if (cp <= 0xFFFF) {
+          sb.write(r'\u');
+          sb.write(cp.toRadixString(16).padLeft(4, '0'));
+        } else {
+          sb.write(r'\u{');
+          sb.write(cp.toRadixString(16));
+          sb.write('}');
+        }
+    }
+  }
+  sb.write("'");
+  return sb.toString();
+}
+
 String wireTypeConst(int pbType) {
   switch (pbType) {
     case PbType.uint32Type:

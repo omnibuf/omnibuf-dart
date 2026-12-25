@@ -68,7 +68,7 @@ void _emitFields(
       if (ctx.isMessageType(f)) {
         sb.writeln('        _$fname = null;');
       } else {
-        sb.writeln('        _$fname = ${defaultScalarExpr(f.type)};');
+        sb.writeln('        _$fname = ${ctx.fieldDefaultExpr(f)};');
       }
     }
     sb.writeln('    }');
@@ -128,7 +128,7 @@ void _emitFields(
         sb.writeln('  }');
         sb.writeln('  void clear_$fname() {');
         sb.writeln('    if (_which_$oname == ${f.number}) {');
-        sb.writeln('      _$fname = ${defaultScalarExpr(f.type)};');
+        sb.writeln('      _$fname = ${ctx.fieldDefaultExpr(f)};');
         sb.writeln('      _which_$oname = 0;');
         sb.writeln('    }');
         sb.writeln('  }');
@@ -146,7 +146,7 @@ void _emitFields(
         '  set $fname($type value) { _$fname = value; _has_$fname = true; }',
       );
       sb.writeln(
-        '  void clear_$fname() { _$fname = ${defaultScalarExpr(f.type)}; _has_$fname = false; }',
+        '  void clear_$fname() { _$fname = ${ctx.fieldDefaultExpr(f)}; _has_$fname = false; }',
       );
     } else {
       sb.writeln('  ${dartScalarType(f.type)} $fname;');
@@ -192,14 +192,14 @@ void _emitConstructor(
         sb.writeln('    $mt? $fname,');
       } else {
         sb.writeln('    ${dartScalarType(f.type)}? $fname,');
-        inits.add('_$fname = ${defaultScalarExpr(f.type)}');
+        inits.add('_$fname = ${ctx.fieldDefaultExpr(f)}');
       }
       bodyStmts.add('if ($fname != null) { this.$fname = $fname; }');
     } else if (ctx.isMessageType(f)) {
       sb.writeln('    this.$fname,');
     } else if (f.explicitPresence) {
       sb.writeln('    ${dartScalarType(f.type)}? $fname,');
-      inits.add('_$fname = $fname ?? ${defaultScalarExpr(f.type)}');
+      inits.add('_$fname = $fname ?? ${ctx.fieldDefaultExpr(f)}');
       inits.add('_has_$fname = $fname != null');
     } else if (f.type == PbType.bytesType) {
       sb.writeln('    Uint8List? $fname,');
@@ -297,7 +297,11 @@ void _emitEstimateBodyBytes(
       }
     } else if (f.label != 3 &&
         (f.type == PbType.stringType || f.type == PbType.bytesType)) {
-      sb.writeln('    n += this.$fname.length;');
+      if (f.explicitPresence) {
+        sb.writeln('    if (this._has_$fname) { n += this._$fname.length; }');
+      } else {
+        sb.writeln('    n += this.$fname.length;');
+      }
     } else if (f.label != 3 && ctx.isMessageType(f)) {
       sb.writeln(
         '    if (this.$fname != null) { n += this.$fname!.estimateBodyBytes(depth + 1); }',
@@ -838,15 +842,28 @@ void _emitEqualityAndToString(
       } else if (f.label == 3) {
         checks.add('ob.listEquals(this.$fname, other.$fname)');
       } else if (f.isRealOneof) {
+        final oname = oneofNames[f.oneofIndex!]!;
         if (f.type == PbType.bytesType) {
-          checks.add('ob.bytesEquals(this._$fname, other._$fname)');
+          checks.add(
+            '(this._which_$oname != ${f.number} || ob.bytesEquals(this._$fname, other._$fname))',
+          );
+        } else if (f.type == PbType.floatType || f.type == PbType.doubleType) {
+          checks.add(
+            '(this._which_$oname != ${f.number} || ob.floatEquals(this._$fname, other._$fname))',
+          );
         } else {
-          checks.add('this._$fname == other._$fname');
+          checks.add(
+            '(this._which_$oname != ${f.number} || this._$fname == other._$fname)',
+          );
         }
       } else if (f.explicitPresence) {
         if (f.type == PbType.bytesType) {
           checks.add(
             'this._has_$fname == other._has_$fname && (!this._has_$fname || ob.bytesEquals(this._$fname, other._$fname))',
+          );
+        } else if (f.type == PbType.floatType || f.type == PbType.doubleType) {
+          checks.add(
+            'this._has_$fname == other._has_$fname && (!this._has_$fname || ob.floatEquals(this._$fname, other._$fname))',
           );
         } else {
           checks.add(
@@ -855,6 +872,8 @@ void _emitEqualityAndToString(
         }
       } else if (f.type == PbType.bytesType) {
         checks.add('ob.bytesEquals(this.$fname, other.$fname)');
+      } else if (f.type == PbType.floatType || f.type == PbType.doubleType) {
+        checks.add('ob.floatEquals(this.$fname, other.$fname)');
       } else {
         checks.add('this.$fname == other.$fname');
       }
@@ -880,20 +899,33 @@ void _emitEqualityAndToString(
       } else if (f.label == 3) {
         hashExprs.add('ob.listHash(this.$fname)');
       } else if (f.isRealOneof) {
+        final oname = oneofNames[f.oneofIndex!]!;
         if (f.type == PbType.bytesType) {
-          hashExprs.add('ob.bytesHash(this._$fname)');
+          hashExprs.add(
+            'this._which_$oname == ${f.number} ? ob.bytesHash(this._$fname) : 0',
+          );
+        } else if (f.type == PbType.floatType || f.type == PbType.doubleType) {
+          hashExprs.add(
+            'this._which_$oname == ${f.number} ? ob.floatHash(this._$fname) : 0',
+          );
         } else {
-          hashExprs.add('this._$fname');
+          hashExprs.add(
+            'this._which_$oname == ${f.number} ? this._$fname : 0',
+          );
         }
       } else if (f.explicitPresence) {
         hashExprs.add('this._has_$fname');
         if (f.type == PbType.bytesType) {
-          hashExprs.add('ob.bytesHash(this._$fname)');
+          hashExprs.add('this._has_$fname ? ob.bytesHash(this._$fname) : 0');
+        } else if (f.type == PbType.floatType || f.type == PbType.doubleType) {
+          hashExprs.add('this._has_$fname ? ob.floatHash(this._$fname) : 0');
         } else {
-          hashExprs.add('this._$fname');
+          hashExprs.add('this._has_$fname ? this._$fname : 0');
         }
       } else if (f.type == PbType.bytesType) {
         hashExprs.add('ob.bytesHash(this.$fname)');
+      } else if (f.type == PbType.floatType || f.type == PbType.doubleType) {
+        hashExprs.add('ob.floatHash(this.$fname)');
       } else {
         hashExprs.add('this.$fname');
       }

@@ -1199,6 +1199,22 @@ bool bytesEquals(Uint8List a, Uint8List b) {
 /// Byte-wise hash code for [Uint8List] values used by generated message classes.
 int bytesHash(Uint8List b) => Object.hashAll(b);
 
+/// IEEE-754 value equality for generated `float`/`double` fields.
+/// Treats two `NaN` values as equal and distinguishes `-0.0` from `+0.0`.
+bool floatEquals(double a, double b) {
+  if (a.isNaN) return b.isNaN;
+  if (b.isNaN) return false;
+  if (a == 0.0 && b == 0.0) return a.isNegative == b.isNegative;
+  return a == b;
+}
+
+/// Hash code consistent with [floatEquals].
+int floatHash(double v) {
+  if (v.isNaN) return 0x7FF80000;
+  if (v == 0.0) return v.isNegative ? 1 : 0;
+  return v.hashCode;
+}
+
 /// Deep element-wise equality for generated `List` fields (handles `Uint8List` elements).
 bool listEquals<T>(List<T> a, List<T> b) {
   if (identical(a, b)) return true;

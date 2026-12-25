@@ -616,22 +616,294 @@ Map<String, Map<String, int>> collectEnumValuesMap(
   return out;
 }
 
-bool _isZeroDefault(
+/// Collects the first declared enumerator's numeric value for each
+/// fully-qualified enum across [files] (used as the default when a singular
+/// enum field has no explicit `[default = ...]`).
+Map<String, int> collectEnumFirstValueMap(List<ProtoFileDescriptor> files) {
+  final out = <String, int>{};
+  for (final file in files) {
+    final pkgScope = file.packageName.isEmpty ? '' : '.${file.packageName}';
+
+    void recordEnum(ProtoEnumDescriptor e, String scope) {
+      final fqn = '$scope.${e.name}';
+      out[fqn] = e.values.isNotEmpty ? e.values.first.$2 : 0;
+    }
+
+    void walkMsg(ProtoMessageDescriptor m, String scope) {
+      final fqn = '$scope.${m.name}';
+      for (final e in m.enumTypes) {
+        recordEnum(e, fqn);
+      }
+      for (final n in m.nestedTypes) {
+        walkMsg(n, fqn);
+      }
+    }
+
+    for (final e in file.enums) {
+      recordEnum(e, pkgScope);
+    }
+    for (final m in file.messages) {
+      walkMsg(m, pkgScope);
+    }
+  }
+  return out;
+}
+
+final BigInt _minInt32 = BigInt.from(-2147483648);
+final BigInt _maxInt32 = BigInt.from(2147483647);
+final BigInt _maxUint32 = BigInt.from(4294967295);
+final BigInt _minInt64 = BigInt.parse('-9223372036854775808');
+final BigInt _maxInt64 = BigInt.parse('9223372036854775807');
+final BigInt _maxUint64 = BigInt.parse('18446744073709551615');
+
+/// Parses a Protobuf integer `FieldDescriptorProto.default_value` into Dart's
+/// 64-bit `int` (unsigned 64-bit values use two's complement bit patterns).
+int parseProtoIntDefault(int fieldType, String dv) {
+  final bi = BigInt.tryParse(dv);
+  if (bi == null) {
+    throw FormatException('omnibuf: invalid integer default value ($dv)');
+  }
+  switch (fieldType) {
+    case 5: // TYPE_INT32
+    case 15: // TYPE_SFIXED32
+    case 17: // TYPE_SINT32
+      if (bi < _minInt32 || bi > _maxInt32) {
+        throw FormatException('omnibuf: int32 default out of range ($dv)');
+      }
+      return bi.toInt();
+    case 7: // TYPE_FIXED32
+    case 13: // TYPE_UINT32
+      if (bi < BigInt.zero || bi > _maxUint32) {
+        throw FormatException('omnibuf: uint32 default out of range ($dv)');
+      }
+      return bi.toInt();
+    case 3: // TYPE_INT64
+    case 16: // TYPE_SFIXED64
+    case 18: // TYPE_SINT64
+      if (bi < _minInt64 || bi > _maxInt64) {
+        throw FormatException('omnibuf: int64 default out of range ($dv)');
+      }
+      return bi.toInt();
+    case 4: // TYPE_UINT64
+    case 6: // TYPE_FIXED64
+      if (bi < BigInt.zero || bi > _maxUint64) {
+        throw FormatException('omnibuf: uint64 default out of range ($dv)');
+      }
+      return bi.toSigned(64).toInt();
+    default:
+      throw FormatException(
+          'omnibuf: unexpected integer field type $fieldType');
+  }
+}
+
+/// Parses a Protobuf floating-point `FieldDescriptorProto.default_value`
+/// including `-0.0`, `inf`, `-inf`, and `nan`.
+double parseProtoFloatDefault(String dv) {
+  switch (dv) {
+    case 'inf':
+    case '+inf':
+    case 'Infinity':
+    case '+Infinity':
+      return double.infinity;
+    case '-inf':
+    case '-Infinity':
+      return double.negativeInfinity;
+    case 'nan':
+    case '-nan':
+    case 'NaN':
+    case '-NaN':
+      return double.nan;
+    default:
+      final parsed = double.tryParse(dv);
+      if (parsed == null) {
+        throw FormatException(
+          'omnibuf: invalid floating-point default value ($dv)',
+        );
+      }
+      return parsed;
+  }
+}
+
+bool _isHexDigit(int cu) =>
+    (cu >= 0x30 && cu <= 0x39) ||
+    (cu >= 0x41 && cu <= 0x46) ||
+    (cu >= 0x61 && cu <= 0x66);
+
+int _hexDigitValue(int cu) {
+  if (cu >= 0x30 && cu <= 0x39) return cu - 0x30;
+  if (cu >= 0x41 && cu <= 0x46) return cu - 0x41 + 10;
+  return cu - 0x61 + 10;
+}
+
+/// Unescapes a Protobuf C-escaped `bytes` `FieldDescriptorProto.default_value`
+/// into raw bytes.
+Uint8List unescapeProtoBytesDefault(String s) {
+  final out = <int>[];
+  var i = 0;
+  while (i < s.length) {
+    final cu = s.codeUnitAt(i);
+    if (cu != 0x5C) {
+      if (cu < 0x80) {
+        out.add(cu);
+        i++;
+      } else if (cu >= 0xD800 && cu <= 0xDBFF && i + 1 < s.length) {
+        final low = s.codeUnitAt(i + 1);
+        if (low >= 0xDC00 && low <= 0xDFFF) {
+          out.addAll(utf8.encode(s.substring(i, i + 2)));
+          i += 2;
+        } else {
+          out.addAll(utf8.encode(String.fromCharCode(cu)));
+          i++;
+        }
+      } else {
+        out.addAll(utf8.encode(String.fromCharCode(cu)));
+        i++;
+      }
+      continue;
+    }
+    i++;
+    if (i >= s.length) {
+      throw const FormatException(
+        'omnibuf: trailing backslash in bytes default value',
+      );
+    }
+    final esc = s.codeUnitAt(i++);
+    switch (esc) {
+      case 0x61: // \a
+        out.add(0x07);
+      case 0x62: // \b
+        out.add(0x08);
+      case 0x66: // \f
+        out.add(0x0C);
+      case 0x6E: // \n
+        out.add(0x0A);
+      case 0x72: // \r
+        out.add(0x0D);
+      case 0x74: // \t
+        out.add(0x09);
+      case 0x76: // \v
+        out.add(0x0B);
+      case 0x5C: // \\
+        out.add(0x5C);
+      case 0x27: // \'
+        out.add(0x27);
+      case 0x22: // \"
+        out.add(0x22);
+      case 0x3F: // \?
+        out.add(0x3F);
+      case 0x78: // \xHH
+      case 0x58: // \XHH
+        if (i >= s.length || !_isHexDigit(s.codeUnitAt(i))) {
+          throw const FormatException(
+            'omnibuf: invalid hex escape in bytes default value',
+          );
+        }
+        var v = _hexDigitValue(s.codeUnitAt(i++));
+        if (i < s.length && _isHexDigit(s.codeUnitAt(i))) {
+          v = (v << 4) | _hexDigitValue(s.codeUnitAt(i++));
+        }
+        out.add(v);
+      case 0x75: // \uXXXX
+        if (i + 4 > s.length) {
+          throw const FormatException(
+            'omnibuf: truncated \\u escape in bytes default value',
+          );
+        }
+        final cp = int.tryParse(s.substring(i, i + 4), radix: 16);
+        if (cp == null) {
+          throw const FormatException(
+            'omnibuf: invalid \\u escape in bytes default value',
+          );
+        }
+        i += 4;
+        out.addAll(utf8.encode(String.fromCharCode(cp)));
+      case 0x55: // \UXXXXXXXX
+        if (i + 8 > s.length) {
+          throw const FormatException(
+            'omnibuf: truncated \\U escape in bytes default value',
+          );
+        }
+        final cp = int.tryParse(s.substring(i, i + 8), radix: 16);
+        if (cp == null || cp > 0x10FFFF) {
+          throw const FormatException(
+            'omnibuf: invalid \\U escape in bytes default value',
+          );
+        }
+        i += 8;
+        out.addAll(utf8.encode(String.fromCharCode(cp)));
+      default:
+        if (esc >= 0x30 && esc <= 0x37) {
+          var v = esc - 0x30;
+          for (var k = 0; k < 2 && i < s.length; k++) {
+            final c = s.codeUnitAt(i);
+            if (c >= 0x30 && c <= 0x37) {
+              v = (v << 3) | (c - 0x30);
+              i++;
+            } else {
+              break;
+            }
+          }
+          if (v > 0xFF) {
+            throw const FormatException(
+              'omnibuf: octal escape out of range in bytes default value',
+            );
+          }
+          out.add(v);
+        } else {
+          throw FormatException(
+            'omnibuf: invalid escape \\${String.fromCharCode(esc)} in bytes default value',
+          );
+        }
+    }
+  }
+  return Uint8List.fromList(out);
+}
+
+/// Resolves the numeric default value for an enum field (explicit `[default]`
+/// or the enum's first declared enumerator).
+int resolveProtoEnumDefault(
+  ProtoFieldDescriptor f,
+  Map<String, Map<String, int>> enumValues,
+  Map<String, int> enumFirstValues,
+) {
+  final fqn = _normalizeFqn(f.typeName);
+  final dv = f.defaultValue;
+  if (dv != null) {
+    final byName = enumValues[fqn];
+    if (byName != null && byName.containsKey(dv)) {
+      return byName[dv]!;
+    }
+    final numeric = int.tryParse(dv);
+    if (numeric != null && numeric >= -2147483648 && numeric <= 2147483647) {
+      return numeric;
+    }
+    throw FormatException(
+      'omnibuf: invalid enum default value (${f.name} = $dv)',
+    );
+  }
+  return enumFirstValues[fqn] ?? 0;
+}
+
+void _validateFieldDefault(
   ProtoFieldDescriptor f,
   Map<String, Map<String, int>> enumValues,
 ) {
   final dv = f.defaultValue;
-  if (dv == null) return true;
+  if (dv == null) return;
   switch (f.type) {
     case 8: // TYPE_BOOL
-      return dv == 'false';
+      if (dv != 'true' && dv != 'false') {
+        throw FormatException(
+          'omnibuf: invalid bool default value (${f.name} = $dv)',
+        );
+      }
     case 9: // TYPE_STRING
+      break;
     case 12: // TYPE_BYTES
-      return dv.isEmpty;
+      unescapeProtoBytesDefault(dv);
     case 1: // TYPE_DOUBLE
     case 2: // TYPE_FLOAT
-      final parsed = double.tryParse(dv);
-      return parsed != null && parsed == 0.0 && !parsed.isNegative;
+      parseProtoFloatDefault(dv);
     case 3: // TYPE_INT64
     case 4: // TYPE_UINT64
     case 5: // TYPE_INT32
@@ -642,15 +914,46 @@ bool _isZeroDefault(
     case 16: // TYPE_SFIXED64
     case 17: // TYPE_SINT32
     case 18: // TYPE_SINT64
-      return int.tryParse(dv) == 0;
+      parseProtoIntDefault(f.type, dv);
     case 14: // TYPE_ENUM
-      final numeric = int.tryParse(dv);
-      if (numeric != null) return numeric == 0;
-      final byName = enumValues[_normalizeFqn(f.typeName)];
-      if (byName != null && byName.containsKey(dv)) {
-        return byName[dv] == 0;
-      }
-      return false;
+      resolveProtoEnumDefault(f, enumValues, const <String, int>{});
+    default:
+      throw FormatException(
+        'omnibuf: default value is not supported on field ${f.name} (type ${f.type})',
+      );
+  }
+}
+
+bool _isZeroDefault(
+  ProtoFieldDescriptor f,
+  Map<String, Map<String, int>> enumValues,
+) {
+  final dv = f.defaultValue;
+  if (dv == null) return true;
+  switch (f.type) {
+    case 8: // TYPE_BOOL
+      return dv == 'false';
+    case 9: // TYPE_STRING
+      return dv.isEmpty;
+    case 12: // TYPE_BYTES
+      return unescapeProtoBytesDefault(dv).isEmpty;
+    case 1: // TYPE_DOUBLE
+    case 2: // TYPE_FLOAT
+      final parsed = parseProtoFloatDefault(dv);
+      return parsed == 0.0 && !parsed.isNegative;
+    case 3: // TYPE_INT64
+    case 4: // TYPE_UINT64
+    case 5: // TYPE_INT32
+    case 6: // TYPE_FIXED64
+    case 7: // TYPE_FIXED32
+    case 13: // TYPE_UINT32
+    case 15: // TYPE_SFIXED32
+    case 16: // TYPE_SFIXED64
+    case 17: // TYPE_SINT32
+    case 18: // TYPE_SINT64
+      return parseProtoIntDefault(f.type, dv) == 0;
+    case 14: // TYPE_ENUM
+      return resolveProtoEnumDefault(f, enumValues, const <String, int>{}) == 0;
     default:
       return false;
   }
@@ -664,6 +967,9 @@ void resolveEditions(
   Map<String, bool>? closedEnums,
   Map<String, Map<String, int>>? enumValues,
 }) {
+  final enumVals =
+      enumValues ?? collectEnumValuesMap(<ProtoFileDescriptor>[file]);
+
   if (!_isEditionsFile(file)) {
     void visitLegacy(ProtoMessageDescriptor m) {
       for (final f in m.fields) {
@@ -681,6 +987,9 @@ void resolveEditions(
           f.explicitPresence = true;
         } else {
           f.explicitPresence = f.proto3Optional;
+        }
+        if (f.defaultValue != null) {
+          _validateFieldDefault(f, enumVals);
         }
       }
       for (final n in m.nestedTypes) {
@@ -710,19 +1019,17 @@ void resolveEditions(
     }
   }
 
-  final closedMap =
-      closedEnums ?? collectEnumClosedMap(<ProtoFileDescriptor>[file]);
-  final enumVals =
-      enumValues ?? collectEnumValuesMap(<ProtoFileDescriptor>[file]);
   final base = _mergeFeatures(_editionsDefaultFeatures, file.features);
   final pkgScope = file.packageName.isEmpty ? '' : '.${file.packageName}';
 
   void checkEnums(List<ProtoEnumDescriptor> values, Map<int, int> parent) {
     for (final e in values) {
       final resolved = _mergeFeatures(parent, e.features);
-      if (resolved[ProtoFeature.enumType] != ProtoFeature.enumTypeOpen) {
+      final enumType = resolved[ProtoFeature.enumType];
+      if (enumType != ProtoFeature.enumTypeOpen &&
+          enumType != ProtoFeature.enumTypeClosed) {
         throw FormatException(
-          'omnibuf: editions CLOSED enums are not supported (${e.name})',
+          'omnibuf: unsupported editions enum_type $enumType (${e.name})',
         );
       }
     }
@@ -804,21 +1111,6 @@ void resolveEditions(
         }
       }
 
-      if (f.type == 14 && f.typeName.isNotEmpty) {
-        final targetClosed = closedMap[_normalizeFqn(f.typeName)];
-        if (targetClosed == true) {
-          throw FormatException(
-            'omnibuf: editions CLOSED enums are not supported (${f.name} -> ${f.typeName})',
-          );
-        }
-      }
-
-      if (f.defaultValue != null && !_isZeroDefault(f, enumVals)) {
-        throw FormatException(
-          'omnibuf: editions non-zero default value is not supported (${f.name} = ${f.defaultValue})',
-        );
-      }
-
       f.isDelimitedMessage = f.type == 10;
       if (m.isMapEntry || f.label == 3 || f.type == 11 || f.type == 10) {
         f.explicitPresence = false;
@@ -827,6 +1119,17 @@ void resolveEditions(
       } else {
         f.explicitPresence = resolved[ProtoFeature.fieldPresence] ==
             ProtoFeature.fieldPresenceExplicit;
+      }
+
+      if (f.defaultValue != null) {
+        _validateFieldDefault(f, enumVals);
+        if (!f.explicitPresence &&
+            !f.isRealOneof &&
+            !_isZeroDefault(f, enumVals)) {
+          throw FormatException(
+            'omnibuf: implicit presence field cannot have non-zero default value (${f.name} = ${f.defaultValue})',
+          );
+        }
       }
     }
 

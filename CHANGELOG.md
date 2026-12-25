@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.4
+
+- Added Protobuf Editions `enum_type = CLOSED` support (pragmatic handling) and non-zero `[default = ...]` values (including `-0.0`, `inf`, `-inf`, `nan`, escaped UTF-8 strings, C-escaped raw bytes, and closed-enum first-enumerator defaults) across `protoc-gen-omnibuf-dart` and `ProtobufOmniBufCodec`.
+
 ## 0.1.3
 
 - Added Protobuf Editions 2023, 2024, and 2026 support across `protoc-gen-omnibuf-dart` and `ProtobufOmniBufCodec`, including `EXPLICIT`/`IMPLICIT` presence, 3-level feature inheritance, `DELIMITED` submessages, `PACKED`/`EXPANDED` repeated arrays, open enums, and `export`/`local` symbol visibility.
