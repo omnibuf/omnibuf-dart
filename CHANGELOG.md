@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.5
+
+- Hardened `SchemaMeta` validation to reject wrong wire types on Field #0 fields #1/#2/#3 and forward decode budgets through `validateField0SubMsg`.
+- Fixed Editions `resolveEditions` handling for proto2 empty syntax descriptors and stale map entry cleanup on unknown `CLOSED` enum values.
+- Fixed repeated and map floating-point equality and hashing for `NaN` reflexivity and `-0.0` vs `+0.0` distinction.
+- Updated conformance runner to `v0.2.17` (1,295/1,295 passing).
+
 ## 0.1.4
 
 - Added Protobuf Editions `enum_type = CLOSED` support (pragmatic handling) and non-zero `[default = ...]` values (including `-0.0`, `inf`, `-inf`, `nan`, escaped UTF-8 strings, C-escaped raw bytes, and closed-enum first-enumerator defaults) across `protoc-gen-omnibuf-dart` and `ProtobufOmniBufCodec`.

@@ -209,12 +209,12 @@ void main() {
         throwsA(isA<OmniBufAllocationLimitException>()),
       );
 
-      // Field #0 wrong-wire-type field with invalid UTF-8 is caught by validatePacket.
+      // Field #0 unknown field with invalid UTF-8 is caught by validatePacket,
+      // and wrong wire type on SchemaMeta field #2 is rejected as a type mismatch.
       final f0w = OmniBufWriter();
       f0w.writeByte(WireType.field0EncodedTag);
       final f0Slot = f0w.reserveLen2();
-      // Field #2 in SchemaMeta is normally map, give it WireString with invalid UTF-8.
-      f0w.writeTag(2, WireType.string);
+      f0w.writeTag(9, WireType.string);
       f0w.writeVarint(2);
       f0w.writeByte(0xFF);
       f0w.writeByte(0xFE);
@@ -222,6 +222,18 @@ void main() {
       expect(
         () => validatePacket(f0w.toBytes(), validateStrings: true),
         throwsA(isA<OmniBufInvalidUtf8Exception>()),
+      );
+      final f0WrongWt = OmniBufWriter();
+      f0WrongWt.writeByte(WireType.field0EncodedTag);
+      final f0WrongSlot = f0WrongWt.reserveLen2();
+      f0WrongWt.writeTag(2, WireType.string);
+      f0WrongWt.writeVarint(2);
+      f0WrongWt.writeByte(0x61);
+      f0WrongWt.writeByte(0x62);
+      f0WrongWt.patchLen2(f0WrongSlot);
+      expect(
+        () => validatePacket(f0WrongWt.toBytes(), validateStrings: true),
+        throwsA(isA<OmniBufTypeMismatchException>()),
       );
     });
 

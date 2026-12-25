@@ -974,112 +974,91 @@ void validateField0SubMsg(
     }
     switch (fnum) {
       case 1: // type_name: string
-        if (wt == WireType.string) {
-          sub.readString();
-        } else {
-          skipAndValidateValue(
-            sub,
-            wt,
-            nextDepth,
-            maxDepth,
-            validateStrings: validateStrings,
-            maxElements: effectiveBudget.maxElements,
-            budget: effectiveBudget,
+        if (wt != WireType.string) {
+          throw OmniBufTypeMismatchException(
+            'SchemaMeta.type_name expects WireString(10), got $wt',
           );
         }
+        sub.readString(budget: effectiveBudget);
       case 2: // fields: map<uint32, string>
-        if (wt == WireType.map) {
-          final mapDepth = nextDepth + 1;
-          if (mapDepth > maxDepth) {
-            throw OmniBufDepthLimitException(maxDepth);
-          }
-          final mLen = sub.readCheckedLength();
-          final mEnd = sub.pos + mLen;
-          final mBody = sub.subReader(sub.pos, mEnd);
-          final (kt, vt, count) =
-              mBody.readMapHeader(maxElements: effectiveBudget.maxElements);
-          effectiveBudget.consume(count);
-          if (kt != WireType.uint || vt != WireType.string) {
-            throw OmniBufTypeMismatchException(
-              'SchemaMeta.fields expects map<uint, string>, got <$kt, $vt>',
-            );
-          }
-          for (var i = 0; i < count; i++) {
-            final k = mBody.readVarint();
-            if (k < 1 || k > WireType.maxFieldNumber) {
-              throw OmniBufParseException(
-                'SchemaMeta.fields key $k out of valid field number range',
-              );
-            }
-            mBody.readString();
-          }
-          if (mBody.pos != mEnd) {
-            throw const OmniBufParseException(
-              'SchemaMeta.fields trailing bytes',
-            );
-          }
-          sub.pos = mEnd;
-        } else {
-          skipAndValidateValue(
-            sub,
-            wt,
-            nextDepth,
-            maxDepth,
-            validateStrings: validateStrings,
-            maxElements: effectiveBudget.maxElements,
-            budget: effectiveBudget,
+        if (wt != WireType.map) {
+          throw OmniBufTypeMismatchException(
+            'SchemaMeta.fields expects WireMap(14), got $wt',
           );
         }
+        final mapDepth = nextDepth + 1;
+        if (mapDepth > maxDepth) {
+          throw OmniBufDepthLimitException(maxDepth);
+        }
+        final mLen = sub.readCheckedLength();
+        final mEnd = sub.pos + mLen;
+        final mBody = sub.subReader(sub.pos, mEnd);
+        final (kt, vt, count) =
+            mBody.readMapHeader(maxElements: effectiveBudget.maxElements);
+        effectiveBudget.consume(count);
+        if (kt != WireType.uint || vt != WireType.string) {
+          throw OmniBufTypeMismatchException(
+            'SchemaMeta.fields expects map<uint, string>, got <$kt, $vt>',
+          );
+        }
+        for (var i = 0; i < count; i++) {
+          final k = mBody.readVarint();
+          if (k < 1 || k > WireType.maxFieldNumber) {
+            throw OmniBufParseException(
+              'SchemaMeta.fields key $k out of valid field number range',
+            );
+          }
+          mBody.readString(budget: effectiveBudget);
+        }
+        if (mBody.pos != mEnd) {
+          throw const OmniBufParseException(
+            'SchemaMeta.fields trailing bytes',
+          );
+        }
+        sub.pos = mEnd;
       case 3: // children: map<uint32, SchemaMeta>
-        if (wt == WireType.map) {
-          final mapDepth = nextDepth + 1;
-          if (mapDepth > maxDepth) {
-            throw OmniBufDepthLimitException(maxDepth);
-          }
-          final mLen = sub.readCheckedLength();
-          final mEnd = sub.pos + mLen;
-          final mBody = sub.subReader(sub.pos, mEnd);
-          final (kt, vt, count) =
-              mBody.readMapHeader(maxElements: effectiveBudget.maxElements);
-          effectiveBudget.consume(count);
-          if (kt != WireType.uint || vt != WireType.subMsg) {
-            throw OmniBufTypeMismatchException(
-              'SchemaMeta.children expects map<uint, submsg>, got <$kt, $vt>',
+        if (wt != WireType.map) {
+          throw OmniBufTypeMismatchException(
+            'SchemaMeta.children expects WireMap(14), got $wt',
+          );
+        }
+        final mapDepth = nextDepth + 1;
+        if (mapDepth > maxDepth) {
+          throw OmniBufDepthLimitException(maxDepth);
+        }
+        final mLen = sub.readCheckedLength();
+        final mEnd = sub.pos + mLen;
+        final mBody = sub.subReader(sub.pos, mEnd);
+        final (kt, vt, count) =
+            mBody.readMapHeader(maxElements: effectiveBudget.maxElements);
+        effectiveBudget.consume(count);
+        if (kt != WireType.uint || vt != WireType.subMsg) {
+          throw OmniBufTypeMismatchException(
+            'SchemaMeta.children expects map<uint, submsg>, got <$kt, $vt>',
+          );
+        }
+        for (var i = 0; i < count; i++) {
+          final k = mBody.readVarint();
+          if (k < 1 || k > WireType.maxFieldNumber) {
+            throw OmniBufParseException(
+              'SchemaMeta.children key $k out of valid field number range',
             );
           }
-          for (var i = 0; i < count; i++) {
-            final k = mBody.readVarint();
-            if (k < 1 || k > WireType.maxFieldNumber) {
-              throw OmniBufParseException(
-                'SchemaMeta.children key $k out of valid field number range',
-              );
-            }
-            validateField0SubMsg(
-              mBody,
-              mapDepth,
-              maxDepth,
-              maxElements: effectiveBudget.maxElements,
-              validateStrings: validateStrings,
-              budget: effectiveBudget,
-            );
-          }
-          if (mBody.pos != mEnd) {
-            throw const OmniBufParseException(
-              'SchemaMeta.children trailing bytes',
-            );
-          }
-          sub.pos = mEnd;
-        } else {
-          skipAndValidateValue(
-            sub,
-            wt,
-            nextDepth,
+          validateField0SubMsg(
+            mBody,
+            mapDepth,
             maxDepth,
-            validateStrings: validateStrings,
             maxElements: effectiveBudget.maxElements,
+            validateStrings: validateStrings,
             budget: effectiveBudget,
           );
         }
+        if (mBody.pos != mEnd) {
+          throw const OmniBufParseException(
+            'SchemaMeta.children trailing bytes',
+          );
+        }
+        sub.pos = mEnd;
       default:
         skipAndValidateValue(
           sub,
@@ -1215,7 +1194,7 @@ int floatHash(double v) {
   return v.hashCode;
 }
 
-/// Deep element-wise equality for generated `List` fields (handles `Uint8List` elements).
+/// Deep element-wise equality for generated `List` fields (handles `Uint8List` and `double` NaN/-0.0).
 bool listEquals<T>(List<T> a, List<T> b) {
   if (identical(a, b)) return true;
   if (a.length != b.length) return false;
@@ -1224,6 +1203,8 @@ bool listEquals<T>(List<T> a, List<T> b) {
     final bi = b[i];
     if (ai is Uint8List && bi is Uint8List) {
       if (!bytesEquals(ai, bi)) return false;
+    } else if (ai is double && bi is double) {
+      if (!floatEquals(ai, bi)) return false;
     } else if (ai != bi) {
       return false;
     }
@@ -1233,10 +1214,11 @@ bool listEquals<T>(List<T> a, List<T> b) {
 
 /// Deep element-wise hash code for generated `List` fields.
 int listHash(List<Object?> list) => Object.hashAll(
-      list.map((e) => e is Uint8List ? bytesHash(e) : e),
+      list.map((e) =>
+          e is Uint8List ? bytesHash(e) : (e is double ? floatHash(e) : e)),
     );
 
-/// Deep entry-wise equality for generated `Map` fields (handles `Uint8List` values).
+/// Deep entry-wise equality for generated `Map` fields (handles `Uint8List` and `double` NaN/-0.0 values).
 bool mapEquals<K, V>(Map<K, V> a, Map<K, V> b) {
   if (identical(a, b)) return true;
   if (a.length != b.length) return false;
@@ -1246,6 +1228,8 @@ bool mapEquals<K, V>(Map<K, V> a, Map<K, V> b) {
     final bv = b[entry.key];
     if (av is Uint8List && bv is Uint8List) {
       if (!bytesEquals(av, bv)) return false;
+    } else if (av is double && bv is double) {
+      if (!floatEquals(av, bv)) return false;
     } else if (av != bv) {
       return false;
     }
@@ -1258,7 +1242,9 @@ int mapHash(Map<Object?, Object?> map) {
   var h = 0;
   for (final entry in map.entries) {
     final v = entry.value;
-    final vh = v is Uint8List ? bytesHash(v) : v.hashCode;
+    final vh = v is Uint8List
+        ? bytesHash(v)
+        : (v is double ? floatHash(v) : v.hashCode);
     h ^= Object.hash(entry.key, vh);
   }
   return h;

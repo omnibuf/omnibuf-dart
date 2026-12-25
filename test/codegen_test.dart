@@ -40,6 +40,7 @@ void main() {
       final mainFd = ProtoFileDescriptor()
         ..name = 'pkg/main.proto'
         ..packageName = 'pkg'
+        ..syntax = 'proto3'
         ..dependencies.add('common/shared.proto');
 
       final innerMd = ProtoMessageDescriptor()..name = 'Inner';
@@ -171,7 +172,8 @@ void main() {
         () {
       final fd = ProtoFileDescriptor()
         ..name = 'eq.proto'
-        ..packageName = 'demo';
+        ..packageName = 'demo'
+        ..syntax = 'proto3';
       final child = ProtoMessageDescriptor()..name = 'Child';
       child.fields.add(
         ProtoFieldDescriptor()

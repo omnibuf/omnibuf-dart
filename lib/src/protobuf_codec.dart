@@ -298,6 +298,7 @@ abstract final class ProtobufOmniBufCodec {
             budget,
           );
           if (vBase == _pbEnum && valValueOf != null && v == null) {
+            map.remove(k);
             continue;
           }
           map[k] = v;

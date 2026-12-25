@@ -196,122 +196,104 @@ class SchemaMeta {
       }
       switch (fnum) {
         case 1: // type_name
-          if (wt == WireType.string) {
-            meta.typeName = sub.readString(budget: effectiveBudget);
-          } else {
-            skipAndValidateValue(
-              sub,
-              wt,
-              nextDepth,
-              maxDepth,
-              maxElements: effectiveBudget.maxElements,
-              budget: effectiveBudget,
+          if (wt != WireType.string) {
+            throw OmniBufTypeMismatchException(
+              'SchemaMeta.type_name expects WireString(10), got $wt',
             );
           }
+          meta.typeName = sub.readString(budget: effectiveBudget);
         case 2: // fields: map<uint32, string>
-          if (wt == WireType.map) {
-            final mapDepth = nextDepth + 1;
-            if (mapDepth > maxDepth) {
-              throw OmniBufDepthLimitException(maxDepth);
-            }
-            final mLen = sub.readCheckedLength();
-            final mEnd = sub.pos + mLen;
-            final mBody = sub.subReader(sub.pos, mEnd);
-            final (kt, vt, count) = mBody.readMapHeader(
-              maxElements: effectiveBudget.maxElements,
-            );
-            effectiveBudget.consume(count);
-            if (kt != WireType.uint || vt != WireType.string) {
-              throw OmniBufTypeMismatchException(
-                'SchemaMeta.fields expects map<uint, string>, got <$kt, $vt>',
-              );
-            }
-            for (var i = 0; i < count; i++) {
-              final k = mBody.readVarint();
-              if (k < 1 || k > WireType.maxFieldNumber) {
-                throw OmniBufParseException(
-                  'SchemaMeta.fields key $k out of valid field number range',
-                );
-              }
-              final v = mBody.readString(budget: effectiveBudget);
-              rawFields[k] = v;
-            }
-            if (mBody.pos != mEnd) {
-              throw const OmniBufParseException(
-                'SchemaMeta.fields trailing bytes',
-              );
-            }
-            sub.pos = mEnd;
-          } else {
-            skipAndValidateValue(
-              sub,
-              wt,
-              nextDepth,
-              maxDepth,
-              maxElements: effectiveBudget.maxElements,
-              budget: effectiveBudget,
+          if (wt != WireType.map) {
+            throw OmniBufTypeMismatchException(
+              'SchemaMeta.fields expects WireMap(14), got $wt',
             );
           }
-        case 3: // children: map<uint32, SchemaMeta>
-          if (wt == WireType.map) {
-            final mapDepth = nextDepth + 1;
-            if (mapDepth > maxDepth) {
-              throw OmniBufDepthLimitException(maxDepth);
-            }
-            final mLen = sub.readCheckedLength();
-            final mEnd = sub.pos + mLen;
-            final mBody = sub.subReader(sub.pos, mEnd);
-            final (kt, vt, count) = mBody.readMapHeader(
-              maxElements: effectiveBudget.maxElements,
+          final mapDepth = nextDepth + 1;
+          if (mapDepth > maxDepth) {
+            throw OmniBufDepthLimitException(maxDepth);
+          }
+          final mLen = sub.readCheckedLength();
+          final mEnd = sub.pos + mLen;
+          final mBody = sub.subReader(sub.pos, mEnd);
+          final (kt, vt, count) = mBody.readMapHeader(
+            maxElements: effectiveBudget.maxElements,
+          );
+          effectiveBudget.consume(count);
+          if (kt != WireType.uint || vt != WireType.string) {
+            throw OmniBufTypeMismatchException(
+              'SchemaMeta.fields expects map<uint, string>, got <$kt, $vt>',
             );
-            effectiveBudget.consume(count);
-            if (kt != WireType.uint || vt != WireType.subMsg) {
-              throw OmniBufTypeMismatchException(
-                'SchemaMeta.children expects map<uint, submsg>, got <$kt, $vt>',
+          }
+          for (var i = 0; i < count; i++) {
+            final k = mBody.readVarint();
+            if (k < 1 || k > WireType.maxFieldNumber) {
+              throw OmniBufParseException(
+                'SchemaMeta.fields key $k out of valid field number range',
               );
             }
-            // Within a single WireMap, duplicate key replaces prior value outright.
-            final mapChildren = <int, SchemaMeta>{};
-            for (var i = 0; i < count; i++) {
-              final k = mBody.readVarint();
-              if (k < 1 || k > WireType.maxFieldNumber) {
-                throw OmniBufParseException(
-                  'SchemaMeta.children key $k out of valid field number range',
-                );
-              }
-              final child = decodeSubMsg(
-                mBody,
-                mapDepth,
-                maxDepth,
-                maxElements: effectiveBudget.maxElements,
-                budget: effectiveBudget,
+            final v = mBody.readString(budget: effectiveBudget);
+            rawFields[k] = v;
+          }
+          if (mBody.pos != mEnd) {
+            throw const OmniBufParseException(
+              'SchemaMeta.fields trailing bytes',
+            );
+          }
+          sub.pos = mEnd;
+        case 3: // children: map<uint32, SchemaMeta>
+          if (wt != WireType.map) {
+            throw OmniBufTypeMismatchException(
+              'SchemaMeta.children expects WireMap(14), got $wt',
+            );
+          }
+          final mapDepth = nextDepth + 1;
+          if (mapDepth > maxDepth) {
+            throw OmniBufDepthLimitException(maxDepth);
+          }
+          final mLen = sub.readCheckedLength();
+          final mEnd = sub.pos + mLen;
+          final mBody = sub.subReader(sub.pos, mEnd);
+          final (kt, vt, count) = mBody.readMapHeader(
+            maxElements: effectiveBudget.maxElements,
+          );
+          effectiveBudget.consume(count);
+          if (kt != WireType.uint || vt != WireType.subMsg) {
+            throw OmniBufTypeMismatchException(
+              'SchemaMeta.children expects map<uint, submsg>, got <$kt, $vt>',
+            );
+          }
+          // Within a single WireMap, duplicate key replaces prior value outright.
+          final mapChildren = <int, SchemaMeta>{};
+          for (var i = 0; i < count; i++) {
+            final k = mBody.readVarint();
+            if (k < 1 || k > WireType.maxFieldNumber) {
+              throw OmniBufParseException(
+                'SchemaMeta.children key $k out of valid field number range',
               );
-              mapChildren[k] = child;
             }
-            if (mBody.pos != mEnd) {
-              throw const OmniBufParseException(
-                'SchemaMeta.children trailing bytes',
-              );
-            }
-            sub.pos = mEnd;
-            // Across multiple field #3 occurrences in the same SchemaMeta, merge recursively.
-            for (final entry in mapChildren.entries) {
-              final existing = meta.children[entry.key];
-              if (existing != null) {
-                existing.mergeFrom(entry.value, preserveEmpty: true);
-              } else {
-                meta.children[entry.key] = entry.value;
-              }
-            }
-          } else {
-            skipAndValidateValue(
-              sub,
-              wt,
-              nextDepth,
+            final child = decodeSubMsg(
+              mBody,
+              mapDepth,
               maxDepth,
               maxElements: effectiveBudget.maxElements,
               budget: effectiveBudget,
             );
+            mapChildren[k] = child;
+          }
+          if (mBody.pos != mEnd) {
+            throw const OmniBufParseException(
+              'SchemaMeta.children trailing bytes',
+            );
+          }
+          sub.pos = mEnd;
+          // Across multiple field #3 occurrences in the same SchemaMeta, merge recursively.
+          for (final entry in mapChildren.entries) {
+            final existing = meta.children[entry.key];
+            if (existing != null) {
+              existing.mergeFrom(entry.value, preserveEmpty: true);
+            } else {
+              meta.children[entry.key] = entry.value;
+            }
           }
         default:
           skipAndValidateValue(

@@ -983,7 +983,7 @@ void resolveEditions(
           f.explicitPresence = false;
         } else if (f.isRealOneof) {
           f.explicitPresence = true;
-        } else if (file.syntax == 'proto2') {
+        } else if (file.syntax == 'proto2' || file.syntax.isEmpty) {
           f.explicitPresence = true;
         } else {
           f.explicitPresence = f.proto3Optional;
