@@ -136,28 +136,130 @@ class OmniBufSchema<T> {
     this.reset,
   });
 
-  /// Builds Field #0 [SchemaMeta] for this schema, avoiding infinite cycles on recursive types.
+  /// Builds static Field #0 [SchemaMeta] for this schema, breaking type cycles
+  /// via [visited] so recursive schemas stay linear.
   SchemaMeta buildSchemaMeta({int maxDepth = 16}) {
-    return _buildMeta(0, maxDepth);
+    return _buildMeta(0, maxDepth, <Object>{});
   }
 
-  SchemaMeta _buildMeta(int depth, int maxDepth) {
+  SchemaMeta _buildMeta(int depth, int maxDepth, Set<Object> visited) {
+    final key = name.isNotEmpty ? name : this;
     final fieldNames = <int, String>{};
     final childMetas = <int, SchemaMeta>{};
     for (final f in _sortedFields) {
       fieldNames[f.id] = f.name;
-      if (f.subSchema != null && depth + 2 <= maxDepth) {
-        childMetas[f.id] = f.subSchema!()._buildMeta(depth + 2, maxDepth);
+    }
+    if (depth + 2 <= maxDepth && visited.add(key)) {
+      try {
+        for (final f in _sortedFields) {
+          if (f.subSchema != null) {
+            final sub = f.subSchema!();
+            final subKey = sub.name.isNotEmpty ? sub.name : sub;
+            if (!visited.contains(subKey)) {
+              childMetas[f.id] = sub._buildMeta(depth + 2, maxDepth, visited);
+            }
+          }
+        }
+      } finally {
+        visited.remove(key);
       }
     }
     return SchemaMeta(typeName: name, fields: fieldNames, children: childMetas);
+  }
+
+  /// Builds instance-driven Field #0 [SchemaMeta] from [msg] so recursive
+  /// schemas emit metadata only along populated branches.
+  SchemaMeta buildInstanceSchemaMeta(T msg, {int maxDepth = 30}) {
+    final meta = SchemaMeta(typeName: name);
+    _populateInstanceMeta(msg, meta, 0, maxDepth, Set<Object>.identity());
+    return meta;
+  }
+
+  void _populateInstanceMeta(
+    T msg,
+    SchemaMeta target,
+    int depth,
+    int maxDepth,
+    Set<Object> visiting,
+  ) {
+    if (msg != null && !visiting.add(msg)) {
+      throw const OmniBufSerializeException(
+        'cyclic object graph detected while building SchemaMeta',
+      );
+    }
+    try {
+      if (target.typeName.isEmpty && name.isNotEmpty) {
+        target.typeName = name;
+      }
+      for (final f in _sortedFields) {
+        target.fields[f.id] = f.name;
+        if (f.subSchema == null || depth + 2 > maxDepth) continue;
+        final val = f.get(msg);
+        if (val == null) continue;
+        final sub = f.subSchema!();
+        switch (f.kind) {
+          case OmniFieldKind.message:
+            final childTarget = target.children.putIfAbsent(
+              f.id,
+              () => SchemaMeta(typeName: sub.name),
+            );
+            sub._populateInstanceMeta(
+              val,
+              childTarget,
+              depth + 2,
+              maxDepth,
+              visiting,
+            );
+          case OmniFieldKind.repeated:
+            final list = val as List<dynamic>;
+            if (list.isEmpty) continue;
+            final childTarget = target.children.putIfAbsent(
+              f.id,
+              () => SchemaMeta(typeName: sub.name),
+            );
+            for (final item in list) {
+              if (item == null) continue;
+              sub._populateInstanceMeta(
+                item,
+                childTarget,
+                depth + 2,
+                maxDepth,
+                visiting,
+              );
+            }
+          case OmniFieldKind.map:
+            final map = val as Map<dynamic, dynamic>;
+            if (map.isEmpty) continue;
+            final childTarget = target.children.putIfAbsent(
+              f.id,
+              () => SchemaMeta(typeName: sub.name),
+            );
+            for (final item in map.values) {
+              if (item == null) continue;
+              sub._populateInstanceMeta(
+                item,
+                childTarget,
+                depth + 2,
+                maxDepth,
+                visiting,
+              );
+            }
+          default:
+            break;
+        }
+      }
+    } finally {
+      if (msg != null) {
+        visiting.remove(msg);
+      }
+    }
   }
 
   /// Encodes [msg] to OmniBuf wire bytes.
   Uint8List encode(T msg, {EncodeOptions options = EncodeOptions.defaults}) {
     final w = OmniBufWriter(256);
     if (options.selfDescribing) {
-      buildSchemaMeta().writeField0(w);
+      buildInstanceSchemaMeta(msg).writeField0(w, maxDepth: 30);
     }
     encodeInto(w, msg, options: options);
     return w.toBytes();
@@ -283,6 +385,11 @@ class OmniBufSchema<T> {
       case OmniFieldKind.repeated:
         final list = val as List<dynamic>;
         if (list.isEmpty && !f.preserveEmpty) return;
+        if (depth + 1 > DecodeOptions.defaultMaxDepth) {
+          throw const OmniBufSerializeException(
+            'message encoding depth exceeded limit of ${DecodeOptions.defaultMaxDepth}',
+          );
+        }
         final elemKind = f.elementKind!;
         final elemWt = wireTypeForKind(elemKind);
         w.writeTag(f.id, WireType.array);
@@ -303,6 +410,11 @@ class OmniBufSchema<T> {
       case OmniFieldKind.map:
         final map = val as Map<dynamic, dynamic>;
         if (map.isEmpty && !f.preserveEmpty) return;
+        if (depth + 1 > DecodeOptions.defaultMaxDepth) {
+          throw const OmniBufSerializeException(
+            'message encoding depth exceeded limit of ${DecodeOptions.defaultMaxDepth}',
+          );
+        }
         final kKind = f.keyKind!;
         final vKind = f.valueKind!;
         final kWt = wireTypeForKind(kKind);
@@ -505,6 +617,7 @@ class OmniBufSchema<T> {
         if (nextDepth > options.maxDepth) {
           throw OmniBufDepthLimitException(options.maxDepth);
         }
+        budget.consumeBytes(DecodeBudget.subMsgOverheadBytes);
         final len = r.readCheckedLength();
         final subEnd = r.pos + len;
         final subReader = r.subReader(r.pos, subEnd);
@@ -528,6 +641,8 @@ class OmniBufSchema<T> {
           maxElements: options.maxCollectionElements,
         );
         budget.consume(count);
+        budget.consumeBytes(DecodeBudget.subMsgOverheadBytes);
+        budget.consumeSlots(count, DecodeBudget.arraySlotBytes);
         final expectedElemWt = wireTypeForKind(f.elementKind!);
         if (elemWt != expectedElemWt) {
           throw OmniBufTypeMismatchException(
@@ -565,6 +680,8 @@ class OmniBufSchema<T> {
           maxElements: options.maxCollectionElements,
         );
         budget.consume(count);
+        budget.consumeBytes(DecodeBudget.subMsgOverheadBytes);
+        budget.consumeSlots(count, DecodeBudget.mapEntrySlotBytes);
         final expectedKWt = wireTypeForKind(f.keyKind!);
         final expectedVWt = wireTypeForKind(f.valueKind!);
         if (kWt != expectedKWt || vWt != expectedVWt) {
@@ -653,6 +770,11 @@ void _writeCollectionValue(
     case OmniFieldKind.bytes:
       w.writeBytes(val as Uint8List);
     case OmniFieldKind.message:
+      if (depth + 1 > DecodeOptions.defaultMaxDepth) {
+        throw const OmniBufSerializeException(
+          'message encoding depth exceeded limit of ${DecodeOptions.defaultMaxDepth}',
+        );
+      }
       final schema = subSchema!();
       final slot = w.reserveLen2();
       if (val != null) {
@@ -707,6 +829,7 @@ Object? _readCollectionValue(
       if (nextDepth > options.maxDepth) {
         throw OmniBufDepthLimitException(options.maxDepth);
       }
+      budget.consumeBytes(DecodeBudget.subMsgOverheadBytes);
       final len = r.readCheckedLength();
       final subEnd = r.pos + len;
       final subReader = r.subReader(r.pos, subEnd);

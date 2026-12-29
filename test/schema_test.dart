@@ -1,5 +1,7 @@
 import 'package:fixnum/fixnum.dart' show Int64;
 import 'package:omnibuf/omnibuf.dart';
+import 'package:omnibuf/src/generated/omnibuf/conformance/conformance.omnibuf.dart'
+    as gen_conf;
 import 'package:omnibuf/src/generated/omnibuf/v1/meta.omnibuf.dart' as gen_meta;
 import 'package:protobuf/protobuf.dart';
 import 'package:test/test.dart';
@@ -101,6 +103,79 @@ class _TypedCollectionObj {
 
 class _CyclicSchemaObj {
   _CyclicSchemaObj? next;
+}
+
+class _DepthSchemaNode {
+  int id = 0;
+  _DepthSchemaNode? next;
+  List<int> nums = <int>[];
+  Map<String, int> labels = <String, int>{};
+}
+
+class _PbDepthNode extends GeneratedMessage {
+  static final BuilderInfo _i = BuilderInfo(
+    'PbDepthNode',
+    package: const PackageName('omnibuf.test'),
+    createEmptyInstance: create,
+  )
+    ..a<int>(1, 'id', PbFieldType.OU3)
+    ..aOM<_PbDepthNode>(2, 'next', subBuilder: _PbDepthNode.create)
+    ..p<int>(3, 'nums', PbFieldType.KU3)
+    ..m<String, int>(
+      4,
+      'labels',
+      keyFieldType: PbFieldType.OS,
+      valueFieldType: PbFieldType.OU3,
+    )
+    ..hasRequiredFields = false;
+
+  _PbDepthNode() : super();
+  static _PbDepthNode create() => _PbDepthNode();
+  @override
+  _PbDepthNode createEmptyInstance() => create();
+  @override
+  _PbDepthNode clone() => _PbDepthNode()..mergeFromMessage(this);
+  @override
+  BuilderInfo get info_ => _i;
+}
+
+class _MultiBranchObj {
+  String name = '';
+  _MultiBranchObj? b1;
+  _MultiBranchObj? b2;
+  _MultiBranchObj? b3;
+  _MultiBranchObj? b4;
+}
+
+class _PbMultiBranchNode extends GeneratedMessage {
+  static final BuilderInfo _i = BuilderInfo(
+    'PbMultiBranchNode',
+    package: const PackageName('omnibuf.test'),
+    createEmptyInstance: create,
+  )
+    ..aOS(1, 'name')
+    ..aOM<_PbMultiBranchNode>(2, 'b1', subBuilder: _PbMultiBranchNode.create)
+    ..aOM<_PbMultiBranchNode>(3, 'b2', subBuilder: _PbMultiBranchNode.create)
+    ..aOM<_PbMultiBranchNode>(4, 'b3', subBuilder: _PbMultiBranchNode.create)
+    ..aOM<_PbMultiBranchNode>(5, 'b4', subBuilder: _PbMultiBranchNode.create)
+    ..hasRequiredFields = false;
+
+  _PbMultiBranchNode() : super();
+  static _PbMultiBranchNode create() => _PbMultiBranchNode();
+  @override
+  _PbMultiBranchNode createEmptyInstance() => create();
+  @override
+  _PbMultiBranchNode clone() => _PbMultiBranchNode()..mergeFromMessage(this);
+  @override
+  BuilderInfo get info_ => _i;
+}
+
+int _countSchemaMetaNodes(SchemaMeta meta) {
+  var total = 1;
+  for (final child in meta.children.values) {
+    total += _countSchemaMetaNodes(child);
+  }
+  return total;
 }
 
 void main() {
@@ -332,6 +407,320 @@ void main() {
         () => genMeta.encode(),
         throwsA(isA<OmniBufSerializeException>()),
       );
+    });
+
+    test(
+        'rejects scalar arrays and maps at depth 32 during encoding across all 3 tiers',
+        () {
+      // Tier 3: OmniBufSchema
+      late final OmniBufSchema<_DepthSchemaNode> depthSchema;
+      depthSchema = OmniBufSchema<_DepthSchemaNode>(
+        name: 'DepthNode',
+        create: _DepthSchemaNode.new,
+        fields: [
+          OmniFieldDef(
+            id: 1,
+            name: 'id',
+            kind: OmniFieldKind.uint32,
+            get: (m) => m.id,
+            set: (m, v) => m.id = v as int,
+          ),
+          OmniFieldDef(
+            id: 2,
+            name: 'next',
+            kind: OmniFieldKind.message,
+            subSchema: () => depthSchema,
+            get: (m) => m.next,
+            set: (m, v) => m.next = v as _DepthSchemaNode?,
+          ),
+          OmniFieldDef(
+            id: 3,
+            name: 'nums',
+            kind: OmniFieldKind.repeated,
+            elementKind: OmniFieldKind.uint32,
+            get: (m) => m.nums,
+            set: (m, v) => m.nums = (v as List).cast<int>(),
+          ),
+          OmniFieldDef(
+            id: 4,
+            name: 'labels',
+            kind: OmniFieldKind.map,
+            keyKind: OmniFieldKind.string,
+            valueKind: OmniFieldKind.uint32,
+            get: (m) => m.labels,
+            set: (m, v) => m.labels = (v as Map).cast<String, int>(),
+          ),
+        ],
+      );
+
+      _DepthSchemaNode buildSchemaChain(int hops,
+          {void Function(_DepthSchemaNode)? onLeaf}) {
+        final root = _DepthSchemaNode();
+        var cur = root;
+        for (var i = 0; i < hops; i++) {
+          final next = _DepthSchemaNode();
+          cur.next = next;
+          cur = next;
+        }
+        onLeaf?.call(cur);
+        return root;
+      }
+
+      // Depth 31 leaf -> scalar array/map at depth 32 succeeds and round-trips.
+      final sArrOk = depthSchema.encode(
+        buildSchemaChain(31, onLeaf: (leaf) => leaf.nums = [42]),
+      );
+      expect(() => depthSchema.decode(sArrOk), returnsNormally);
+      final sMapOk = depthSchema.encode(
+        buildSchemaChain(31, onLeaf: (leaf) => leaf.labels = {'k': 1}),
+      );
+      expect(() => depthSchema.decode(sMapOk), returnsNormally);
+
+      // Depth 32 leaf -> scalar-only succeeds, but array/map at depth 33 must throw.
+      final sScalarOk = depthSchema.encode(
+        buildSchemaChain(32, onLeaf: (leaf) => leaf.id = 7),
+      );
+      expect(() => depthSchema.decode(sScalarOk), returnsNormally);
+      expect(
+        () => depthSchema.encode(
+          buildSchemaChain(32, onLeaf: (leaf) => leaf.nums = [42]),
+        ),
+        throwsA(isA<OmniBufSerializeException>()),
+      );
+      expect(
+        () => depthSchema.encode(
+          buildSchemaChain(32, onLeaf: (leaf) => leaf.labels = {'k': 1}),
+        ),
+        throwsA(isA<OmniBufSerializeException>()),
+      );
+
+      // Tier 2: ProtobufOmniBufCodec
+      _PbDepthNode buildPbChain(int hops,
+          {void Function(_PbDepthNode)? onLeaf}) {
+        final root = _PbDepthNode();
+        var cur = root;
+        for (var i = 0; i < hops; i++) {
+          final next = _PbDepthNode();
+          cur.setField(2, next);
+          cur = next;
+        }
+        onLeaf?.call(cur);
+        return root;
+      }
+
+      final pbArrOk = ProtobufOmniBufCodec.encode(
+        buildPbChain(31,
+            onLeaf: (leaf) => (leaf.getField(3) as List<int>).add(1)),
+      );
+      expect(
+        () => ProtobufOmniBufCodec.decodeInto(pbArrOk, _PbDepthNode()),
+        returnsNormally,
+      );
+      final pbMapOk = ProtobufOmniBufCodec.encode(
+        buildPbChain(
+          31,
+          onLeaf: (leaf) => (leaf.getField(4) as Map<String, int>)['k'] = 1,
+        ),
+      );
+      expect(
+        () => ProtobufOmniBufCodec.decodeInto(pbMapOk, _PbDepthNode()),
+        returnsNormally,
+      );
+      expect(
+        () => ProtobufOmniBufCodec.encode(
+          buildPbChain(
+            32,
+            onLeaf: (leaf) => (leaf.getField(3) as List<int>).add(1),
+          ),
+        ),
+        throwsA(isA<OmniBufSerializeException>()),
+      );
+      expect(
+        () => ProtobufOmniBufCodec.encode(
+          buildPbChain(
+            32,
+            onLeaf: (leaf) => (leaf.getField(4) as Map<String, int>)['k'] = 1,
+          ),
+        ),
+        throwsA(isA<OmniBufSerializeException>()),
+      );
+
+      // Tier 1: Generated eager messages (scalar array & map at depth 32).
+      final t1Arr = gen_conf.TestAllTypes(f10Uint32Arr: [1]);
+      final t1Map = gen_conf.TestAllTypes(f12MapStrUint: {'k': 1});
+      expect(
+        () => t1Arr.encodeInto(OmniBufWriter(), depth: 31),
+        returnsNormally,
+      );
+      expect(
+        () => t1Map.encodeInto(OmniBufWriter(), depth: 31),
+        returnsNormally,
+      );
+      expect(
+        () => t1Arr.encodeInto(OmniBufWriter(), depth: 32),
+        throwsA(isA<OmniBufSerializeException>()),
+      );
+      expect(
+        () => t1Map.encodeInto(OmniBufWriter(), depth: 32),
+        throwsA(isA<OmniBufSerializeException>()),
+      );
+
+      // End-to-end Tier 1 recursive SchemaMeta: 16 map<uint, SchemaMeta> hops = depth 32.
+      gen_meta.SchemaMeta buildGenMetaChain(int hops,
+          {required bool addFieldsAtLeaf}) {
+        final root = gen_meta.SchemaMeta(typeName: 'n0');
+        var cur = root;
+        for (var i = 1; i <= hops; i++) {
+          final next = gen_meta.SchemaMeta(typeName: 'n$i');
+          cur.children[1] = next;
+          cur = next;
+        }
+        if (addFieldsAtLeaf) {
+          cur.fields[1] = 'leaf_field';
+        }
+        return root;
+      }
+
+      expect(
+        () => buildGenMetaChain(15, addFieldsAtLeaf: true).encode(),
+        returnsNormally,
+      );
+      expect(
+        () => buildGenMetaChain(16, addFieldsAtLeaf: false).encode(),
+        returnsNormally,
+      );
+      expect(
+        () => buildGenMetaChain(16, addFieldsAtLeaf: true).encode(),
+        throwsA(isA<OmniBufSerializeException>()),
+      );
+    });
+
+    test(
+        'multi-branch cyclic SchemaMeta is non-exponential and bounded across all 3 tiers',
+        () {
+      // Tier 3: 4-branch self-recursive OmniBufSchema
+      late final OmniBufSchema<_MultiBranchObj> multiSchema;
+      multiSchema = OmniBufSchema<_MultiBranchObj>(
+        name: 'MultiBranch',
+        create: _MultiBranchObj.new,
+        fields: [
+          OmniFieldDef(
+            id: 1,
+            name: 'name',
+            kind: OmniFieldKind.string,
+            get: (m) => m.name,
+            set: (m, v) => m.name = v as String,
+          ),
+          OmniFieldDef(
+            id: 2,
+            name: 'b1',
+            kind: OmniFieldKind.message,
+            subSchema: () => multiSchema,
+            get: (m) => m.b1,
+            set: (m, v) => m.b1 = v as _MultiBranchObj?,
+          ),
+          OmniFieldDef(
+            id: 3,
+            name: 'b2',
+            kind: OmniFieldKind.message,
+            subSchema: () => multiSchema,
+            get: (m) => m.b2,
+            set: (m, v) => m.b2 = v as _MultiBranchObj?,
+          ),
+          OmniFieldDef(
+            id: 4,
+            name: 'b3',
+            kind: OmniFieldKind.message,
+            subSchema: () => multiSchema,
+            get: (m) => m.b3,
+            set: (m, v) => m.b3 = v as _MultiBranchObj?,
+          ),
+          OmniFieldDef(
+            id: 5,
+            name: 'b4',
+            kind: OmniFieldKind.message,
+            subSchema: () => multiSchema,
+            get: (m) => m.b4,
+            set: (m, v) => m.b4 = v as _MultiBranchObj?,
+          ),
+        ],
+      );
+
+      final sw = Stopwatch()..start();
+      final staticMeta3 = multiSchema.buildSchemaMeta(maxDepth: 30);
+      expect(_countSchemaMetaNodes(staticMeta3), 1);
+
+      final instance3 = _MultiBranchObj()
+        ..name = 'root'
+        ..b1 = (_MultiBranchObj()
+          ..name = 'child_b1'
+          ..b3 = (_MultiBranchObj()..name = 'leaf_b3'));
+      final wire3 = multiSchema.encode(
+        instance3,
+        options: EncodeOptions.selfDescribingDefaults,
+      );
+      final readMeta3 = SchemaMeta.readFromPacket(wire3)!;
+      expect(_countSchemaMetaNodes(readMeta3), 3);
+      final blind3 = decodeBlind(wire3);
+      expect(blind3['name'], 'root');
+      final b1Map = blind3['b1'] as Map<String, Object?>;
+      expect(b1Map['name'], 'child_b1');
+      final b3Map = b1Map['b3'] as Map<String, Object?>;
+      expect(b3Map['name'], 'leaf_b3');
+
+      // Tier 2: 4-branch self-recursive GeneratedMessage
+      final staticMeta2 = ProtobufOmniBufCodec.buildSchemaMeta(
+        _PbMultiBranchNode.create().info_,
+        maxDepth: 30,
+      );
+      expect(_countSchemaMetaNodes(staticMeta2), 1);
+
+      final instance2 = _PbMultiBranchNode()
+        ..setField(1, 'pb_root')
+        ..setField(
+          2,
+          _PbMultiBranchNode()
+            ..setField(1, 'pb_b1')
+            ..setField(5, _PbMultiBranchNode()..setField(1, 'pb_b4')),
+        );
+      final wire2 = ProtobufOmniBufCodec.encode(
+        instance2,
+        options: EncodeOptions.selfDescribingDefaults,
+      );
+      final readMeta2 = SchemaMeta.readFromPacket(wire2)!;
+      expect(_countSchemaMetaNodes(readMeta2), 3);
+      final blind2 = decodeBlind(wire2);
+      expect(blind2['name'], 'pb_root');
+      final pbB1 = blind2['b1'] as Map<String, Object?>;
+      expect(pbB1['name'], 'pb_b1');
+      final pbB4 = pbB1['b4'] as Map<String, Object?>;
+      expect(pbB4['name'], 'pb_b4');
+
+      // Tier 1: Generated recursive SchemaMeta
+      final staticMeta1 = gen_meta.SchemaMeta.buildSchemaMeta(maxDepth: 30);
+      expect(_countSchemaMetaNodes(staticMeta1), 1);
+
+      final instance1 = gen_meta.SchemaMeta(
+        typeName: 'gen_root',
+        children: {
+          1: gen_meta.SchemaMeta(typeName: 'gen_child'),
+        },
+      );
+      final wire1 = instance1.encode(
+        options: EncodeOptions.selfDescribingDefaults,
+      );
+      final readMeta1 = SchemaMeta.readFromPacket(wire1)!;
+      expect(_countSchemaMetaNodes(readMeta1), 2);
+      final blind1 = decodeBlind(wire1);
+      expect(blind1['type_name'], 'gen_root');
+      final genChildren = blind1['children'] as Map<String, Object?>;
+      expect(
+        (genChildren['1'] as Map<String, Object?>)['type_name'],
+        'gen_child',
+      );
+
+      sw.stop();
+      expect(sw.elapsedMilliseconds, lessThan(2000));
     });
   });
 }

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.6
+
+- Enforced `DecodeOptions.maxAllocBytes` across arrays, maps, and submessages in all decode tiers.
+- Hardened `Opaque` scanners, `spliceFields`, and `marshalAppend` to validate Field #0 and validate concatenated `WireSubMsg` segments independently per segment.
+- Enforced `maxDepth` on scalar arrays and maps at depth 32, broke multi-branch cyclic `SchemaMeta` recursion, and enforced `maxMessageBytes` before buffer copy in `OmniBufGrpcCodec.deserialize`.
+
 ## 0.1.5
 
 - Hardened `SchemaMeta` validation to reject wrong wire types on Field #0 fields #1/#2/#3 and forward decode budgets through `validateField0SubMsg`.

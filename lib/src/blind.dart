@@ -440,6 +440,7 @@ Object? _decodeBlindValue(
       if (nextDepth > maxDepth) {
         throw OmniBufDepthLimitException(maxDepth);
       }
+      budget.consumeBytes(DecodeBudget.subMsgOverheadBytes);
       final len = r.readCheckedLength();
       final subEnd = r.pos + len;
       final sub = r.subReader(r.pos, subEnd);
@@ -457,6 +458,8 @@ Object? _decodeBlindValue(
       final (elemType, count) =
           body.readArrayHeader(maxElements: budget.maxElements);
       budget.consume(count);
+      budget.consumeBytes(DecodeBudget.subMsgOverheadBytes);
+      budget.consumeSlots(count, DecodeBudget.arraySlotBytes);
       final list = <Object?>[];
       _ContainerShape? innerShape;
       for (var i = 0; i < count; i++) {
@@ -519,6 +522,8 @@ Object? _decodeBlindValue(
       final (keyType, valType, count) =
           body.readMapHeader(maxElements: budget.maxElements);
       budget.consume(count);
+      budget.consumeBytes(DecodeBudget.subMsgOverheadBytes);
+      budget.consumeSlots(count, DecodeBudget.mapEntrySlotBytes);
       final map = <String, Object?>{};
       _ContainerShape? valInnerShape;
       for (var i = 0; i < count; i++) {

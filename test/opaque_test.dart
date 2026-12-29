@@ -1,8 +1,12 @@
+import 'dart:typed_data';
+
 import 'package:omnibuf/omnibuf.dart';
 import 'package:omnibuf/src/generated/omnibuf/bench/peer.omnibuf.dart'
     as gen_peer;
 import 'package:omnibuf/src/generated/omnibuf/conformance/conformance.omnibuf.dart'
     as gen_conf;
+import 'package:omnibuf/src/generated/omnibuf/conformance/editions_2023.omnibuf.dart'
+    as gen_e23;
 import 'package:test/test.dart';
 
 void main() {
@@ -142,6 +146,190 @@ void main() {
       expect(
         () => gen_conf.OpaqueTestAllTypes(mw.toBytes()).f12MapStrUint,
         throwsA(isA<OmniBufParseException>()),
+      );
+    });
+
+    test(
+        'rejects corrupt Field #0 in Opaque scanners, spliceFields, marshalAppend, and marshalInto',
+        () {
+      // Corrupt Field #0: SchemaMeta.fields (field #2) has WireString instead of WireMap.
+      final badTypeW = OmniBufWriter()..writeByte(WireType.field0EncodedTag);
+      final badTypeSlot = badTypeW.reserveLen2();
+      badTypeW.writeTag(2, WireType.string);
+      badTypeW.writeString('not-a-map');
+      badTypeW.patchLen2(badTypeSlot);
+      badTypeW.writeTag(1, WireType.uint);
+      badTypeW.writeVarint(7);
+      final badField0Type = badTypeW.toBytes();
+
+      // Corrupt Field #0: invalid UTF-8 in SchemaMeta.type_name.
+      final badUtf8W = OmniBufWriter()..writeByte(WireType.field0EncodedTag);
+      final badUtf8Slot = badUtf8W.reserveLen2();
+      badUtf8W.writeTag(1, WireType.string);
+      badUtf8W.writeVarint(2);
+      badUtf8W.writeByte(0xFF);
+      badUtf8W.writeByte(0xFE);
+      badUtf8W.patchLen2(badUtf8Slot);
+      badUtf8W.writeTag(1, WireType.uint);
+      badUtf8W.writeVarint(7);
+      final badField0Utf8 = badUtf8W.toBytes();
+
+      final patchBytes = (OmniBufWriter()
+            ..writeTag(1, WireType.uint)
+            ..writeVarint(99))
+          .toBytes();
+
+      for (final bad in [badField0Type, badField0Utf8]) {
+        expect(
+          () => findLastField(bad, 1),
+          throwsA(isA<OmniBufParseException>()),
+        );
+        expect(
+          () => findAllFields(bad, 1),
+          throwsA(isA<OmniBufParseException>()),
+        );
+        expect(
+          () => findLastFieldWithWireType(bad, 1, WireType.uint),
+          throwsA(isA<OmniBufParseException>()),
+        );
+        expect(
+          () => findLastBoolField(bad, 5),
+          throwsA(isA<OmniBufParseException>()),
+        );
+        expect(
+          () => findLastOneofField(bad, const {1: WireType.uint}),
+          throwsA(isA<OmniBufParseException>()),
+        );
+        expect(
+          () => findActiveOneofSubMsgFields(bad, 8, const {8: WireType.subMsg}),
+          throwsA(isA<OmniBufParseException>()),
+        );
+        expect(
+          () => spliceFields(bad, const [], validate: false),
+          throwsA(isA<OmniBufParseException>()),
+        );
+        expect(
+          () => spliceFields(bad, [FieldPatch(1, patchBytes)], validate: false),
+          throwsA(isA<OmniBufParseException>()),
+        );
+
+        final opClean = gen_conf.OpaqueTestAllTypes(bad);
+        expect(() => opClean.f1Uint32, throwsA(isA<OmniBufParseException>()));
+        expect(
+          () => opClean.marshalAppend(),
+          throwsA(isA<OmniBufParseException>()),
+        );
+        expect(
+          () => opClean.marshalInto(OmniBufWriter(), validate: false),
+          throwsA(isA<OmniBufParseException>()),
+        );
+
+        final opDirty = gen_conf.OpaqueTestAllTypes(bad)..f1Uint32 = 99;
+        expect(
+          () => opDirty.marshalAppend(),
+          throwsA(isA<OmniBufParseException>()),
+        );
+        expect(
+          () => opDirty.marshalInto(OmniBufWriter(), validate: false),
+          throwsA(isA<OmniBufParseException>()),
+        );
+      }
+    });
+
+    test(
+        'rejects split truncated submessage segments in Opaque multi-occurrence merge',
+        () {
+      // Two occurrences of field #8 (WireSubMsg):
+      // Segment 1 has tag(1, WireUint) with NO value byte (truncated).
+      // Segment 2 has 0x05 (varint 2), which would hide the truncation if blindly concatenated.
+      final seg1 = (OmniBufWriter()..writeTag(1, WireType.uint)).toBytes();
+      final seg2 = Uint8List.fromList([0x05]);
+
+      final w = OmniBufWriter()
+        ..writeTag(8, WireType.subMsg)
+        ..writeBytes(seg1)
+        ..writeTag(8, WireType.subMsg)
+        ..writeBytes(seg2);
+      final splitPkt = w.toBytes();
+
+      expect(
+        () => gen_conf.OpaqueTestAllTypes(splitPkt).f8SubMsgOpaque,
+        throwsA(isA<OmniBufParseException>()),
+      );
+      expect(
+        () => gen_conf.OpaqueTestAllTypes(splitPkt).f8SubMsg,
+        throwsA(isA<OmniBufParseException>()),
+      );
+
+      // Same split-segment attack on a oneof submessage field (#17 choice_child).
+      final oneofW = OmniBufWriter()
+        ..writeTag(17, WireType.subMsg)
+        ..writeBytes(seg1)
+        ..writeTag(17, WireType.subMsg)
+        ..writeBytes(seg2);
+      final splitOneof = oneofW.toBytes();
+      expect(
+        () => gen_e23.OpaqueTestEditions2023(splitOneof).choiceChildOpaque,
+        throwsA(isA<OmniBufParseException>()),
+      );
+      expect(
+        () => gen_e23.OpaqueTestEditions2023(splitOneof).choiceChild,
+        throwsA(isA<OmniBufParseException>()),
+      );
+    });
+
+    test(
+        'enforces exact maxDepth = 32 without off-by-one in Opaque submessages',
+        () {
+      Uint8List wrapUnknownSubMsgs(int layers) {
+        var inner = Uint8List(0);
+        for (var i = 0; i < layers; i++) {
+          final w = OmniBufWriter()
+            ..writeTag(99, WireType.subMsg)
+            ..writeBytes(inner);
+          inner = w.toBytes();
+        }
+        return inner;
+      }
+
+      // Field #8 (f8_sub_msg) itself is depth 1:
+      // 31 nested layers inside -> total depth 32 (valid).
+      final body31 = wrapUnknownSubMsgs(31);
+      final valid32 = (OmniBufWriter()
+            ..writeTag(8, WireType.subMsg)
+            ..writeBytes(body31))
+          .toBytes();
+      expect(() => gen_conf.TestAllTypes.decode(valid32), returnsNormally);
+      expect(
+        () => gen_conf.OpaqueTestAllTypes(valid32).f8SubMsg,
+        returnsNormally,
+      );
+
+      // 32 nested layers inside -> total depth 33 (must throw OmniBufDepthLimitException).
+      final body32 = wrapUnknownSubMsgs(32);
+      final invalid33 = (OmniBufWriter()
+            ..writeTag(8, WireType.subMsg)
+            ..writeBytes(body32))
+          .toBytes();
+      expect(
+        () => gen_conf.TestAllTypes.decode(invalid33),
+        throwsA(isA<OmniBufDepthLimitException>()),
+      );
+      expect(
+        () => gen_conf.OpaqueTestAllTypes(invalid33).f8SubMsg,
+        throwsA(isA<OmniBufDepthLimitException>()),
+      );
+
+      // Multi-occurrence f8SubMsgOpaque must also reject a segment at total depth 33.
+      final multiInvalid33 = (OmniBufWriter()
+            ..writeTag(8, WireType.subMsg)
+            ..writeBytes(body32)
+            ..writeTag(8, WireType.subMsg)
+            ..writeVarint(0))
+          .toBytes();
+      expect(
+        () => gen_conf.OpaqueTestAllTypes(multiInvalid33).f8SubMsgOpaque,
+        throwsA(isA<OmniBufDepthLimitException>()),
       );
     });
   });

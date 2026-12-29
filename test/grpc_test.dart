@@ -1,3 +1,4 @@
+import 'dart:collection';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -6,6 +7,25 @@ import 'package:omnibuf/grpc.dart';
 import 'package:omnibuf/omnibuf.dart';
 import 'package:omnibuf/src/generated/omnibuf/bench/peer.omnibuf.dart';
 import 'package:test/test.dart';
+
+class _OversizedNoReadList extends ListBase<int> {
+  @override
+  final int length;
+
+  _OversizedNoReadList(this.length);
+
+  @override
+  set length(int newLength) =>
+      throw UnsupportedError('cannot resize _OversizedNoReadList');
+
+  @override
+  int operator [](int index) => throw StateError(
+      'deserialize must reject oversized input before copying');
+
+  @override
+  void operator []=(int index, int value) =>
+      throw UnsupportedError('cannot mutate _OversizedNoReadList');
+}
 
 @OmniBufMessage('PingMessage')
 class _PingMessage {
@@ -225,6 +245,19 @@ void main() {
 
       expect(
         () => limited.deserialize(wire),
+        throwsA(isA<OmniBufAllocationLimitException>()),
+      );
+    });
+
+    test('rejects oversized List<int> before copying in deserialize', () {
+      final limited = OmniBufGrpcCodec.fromSchema(
+        _pingSchema,
+        decodeOptions: const DecodeOptions(maxMessageBytes: 16),
+      );
+      final oversized = _OversizedNoReadList(1024);
+
+      expect(
+        () => limited.deserialize(oversized),
         throwsA(isA<OmniBufAllocationLimitException>()),
       );
     });

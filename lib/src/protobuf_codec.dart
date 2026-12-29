@@ -63,7 +63,7 @@ abstract final class ProtobufOmniBufCodec {
   }) {
     final w = OmniBufWriter(256);
     if (options.selfDescribing) {
-      buildSchemaMeta(msg.info_).writeField0(w);
+      buildInstanceSchemaMeta(msg).writeField0(w, maxDepth: 30);
     }
     encodeInto(w, msg, options: options);
     return w.toBytes();
@@ -99,6 +99,11 @@ abstract final class ProtobufOmniBufCodec {
         final mfi = fi as MapFieldInfo<dynamic, dynamic>;
         final map = msg.getFieldOrNull(tag) as Map<dynamic, dynamic>?;
         if (map == null || map.isEmpty) continue;
+        if (depth + 1 > DecodeOptions.defaultMaxDepth) {
+          throw const OmniBufSerializeException(
+            'message encoding depth exceeded limit of ${DecodeOptions.defaultMaxDepth}',
+          );
+        }
         final kBase = _pbBaseType(mfi.keyFieldType);
         final vBase = _pbBaseType(mfi.valueFieldType);
         final kWt = _pbBaseToWireType(kBase);
@@ -123,6 +128,11 @@ abstract final class ProtobufOmniBufCodec {
       if (fi.isRepeated) {
         final list = msg.getFieldOrNull(tag) as List<dynamic>?;
         if (list == null || list.isEmpty) continue;
+        if (depth + 1 > DecodeOptions.defaultMaxDepth) {
+          throw const OmniBufSerializeException(
+            'message encoding depth exceeded limit of ${DecodeOptions.defaultMaxDepth}',
+          );
+        }
         final baseType = _pbBaseType(fi.type);
         final elemWt = _pbBaseToWireType(baseType);
         w.writeTag(tag, WireType.array);
@@ -176,29 +186,49 @@ abstract final class ProtobufOmniBufCodec {
     _decodeBody(r, dst, 0, options, budget);
   }
 
-  /// Builds Field #0 [SchemaMeta] from a `package:protobuf` [BuilderInfo].
+  /// Builds static Field #0 [SchemaMeta] from a `package:protobuf` [BuilderInfo],
+  /// breaking type cycles via [visited] so recursive schemas stay linear.
   static SchemaMeta buildSchemaMeta(BuilderInfo info, {int maxDepth = 16}) {
-    return _buildMeta(info, 0, maxDepth);
+    return _buildMeta(info, 0, maxDepth, <Object>{});
   }
 
-  static SchemaMeta _buildMeta(BuilderInfo info, int depth, int maxDepth) {
+  static SchemaMeta _buildMeta(
+    BuilderInfo info,
+    int depth,
+    int maxDepth,
+    Set<Object> visited,
+  ) {
+    final key =
+        info.qualifiedMessageName.isNotEmpty ? info.qualifiedMessageName : info;
     final fields = <int, String>{};
     final children = <int, SchemaMeta>{};
     for (final fi in info.byTagAsString.values) {
       fields[fi.tagNumber] = fi.protoName;
-      if (depth + 2 <= maxDepth) {
-        if (fi.isMapField) {
-          final mfi = fi as MapFieldInfo<dynamic, dynamic>;
-          if (mfi.valueCreator != null) {
-            final sample = mfi.valueCreator!();
-            children[fi.tagNumber] =
-                _buildMeta(sample.info_, depth + 2, maxDepth);
+    }
+    if (depth + 2 <= maxDepth && visited.add(key)) {
+      try {
+        for (final fi in info.byTagAsString.values) {
+          BuilderInfo? subInfo;
+          if (fi.isMapField) {
+            final mfi = fi as MapFieldInfo<dynamic, dynamic>;
+            if (mfi.valueCreator != null) {
+              subInfo = mfi.valueCreator!().info_;
+            }
+          } else if (fi.subBuilder != null) {
+            subInfo = fi.subBuilder!().info_;
           }
-        } else if (fi.subBuilder != null) {
-          final sample = fi.subBuilder!();
-          children[fi.tagNumber] =
-              _buildMeta(sample.info_, depth + 2, maxDepth);
+          if (subInfo != null) {
+            final subKey = subInfo.qualifiedMessageName.isNotEmpty
+                ? subInfo.qualifiedMessageName
+                : subInfo;
+            if (!visited.contains(subKey)) {
+              children[fi.tagNumber] =
+                  _buildMeta(subInfo, depth + 2, maxDepth, visited);
+            }
+          }
         }
+      } finally {
+        visited.remove(key);
       }
     }
     return SchemaMeta(
@@ -206,6 +236,101 @@ abstract final class ProtobufOmniBufCodec {
       fields: fields,
       children: children,
     );
+  }
+
+  /// Builds instance-driven Field #0 [SchemaMeta] from [msg] so recursive
+  /// schemas emit metadata only along populated branches.
+  static SchemaMeta buildInstanceSchemaMeta(
+    GeneratedMessage msg, {
+    int maxDepth = 30,
+  }) {
+    final meta = SchemaMeta(typeName: msg.info_.qualifiedMessageName);
+    _populateInstanceMeta(msg, meta, 0, maxDepth, Set<Object>.identity());
+    return meta;
+  }
+
+  static void _populateInstanceMeta(
+    GeneratedMessage msg,
+    SchemaMeta target,
+    int depth,
+    int maxDepth,
+    Set<Object> visiting,
+  ) {
+    if (!visiting.add(msg)) {
+      throw const OmniBufSerializeException(
+        'cyclic message graph detected while building SchemaMeta',
+      );
+    }
+    try {
+      final info = msg.info_;
+      if (target.typeName.isEmpty && info.qualifiedMessageName.isNotEmpty) {
+        target.typeName = info.qualifiedMessageName;
+      }
+      for (final fi in info.byTagAsString.values) {
+        final tag = fi.tagNumber;
+        target.fields[tag] = fi.protoName;
+        if (depth + 2 > maxDepth) continue;
+        if (fi.isMapField) {
+          final mfi = fi as MapFieldInfo<dynamic, dynamic>;
+          if (mfi.valueCreator == null) continue;
+          final map = msg.getFieldOrNull(tag) as Map<dynamic, dynamic>?;
+          if (map == null || map.isEmpty) continue;
+          SchemaMeta? childTarget;
+          for (final v in map.values) {
+            if (v is GeneratedMessage) {
+              childTarget ??= target.children.putIfAbsent(
+                tag,
+                () => SchemaMeta(typeName: v.info_.qualifiedMessageName),
+              );
+              _populateInstanceMeta(
+                v,
+                childTarget,
+                depth + 2,
+                maxDepth,
+                visiting,
+              );
+            }
+          }
+        } else if (fi.isRepeated) {
+          if (fi.subBuilder == null) continue;
+          final list = msg.getFieldOrNull(tag) as List<dynamic>?;
+          if (list == null || list.isEmpty) continue;
+          SchemaMeta? childTarget;
+          for (final item in list) {
+            if (item is GeneratedMessage) {
+              childTarget ??= target.children.putIfAbsent(
+                tag,
+                () => SchemaMeta(typeName: item.info_.qualifiedMessageName),
+              );
+              _populateInstanceMeta(
+                item,
+                childTarget,
+                depth + 2,
+                maxDepth,
+                visiting,
+              );
+            }
+          }
+        } else if (fi.subBuilder != null) {
+          final val = msg.getFieldOrNull(tag);
+          if (val is GeneratedMessage) {
+            final childTarget = target.children.putIfAbsent(
+              tag,
+              () => SchemaMeta(typeName: val.info_.qualifiedMessageName),
+            );
+            _populateInstanceMeta(
+              val,
+              childTarget,
+              depth + 2,
+              maxDepth,
+              visiting,
+            );
+          }
+        }
+      }
+    } finally {
+      visiting.remove(msg);
+    }
   }
 
   static void _decodeBody(
@@ -266,6 +391,8 @@ abstract final class ProtobufOmniBufCodec {
           maxElements: options.maxCollectionElements,
         );
         budget.consume(count);
+        budget.consumeBytes(DecodeBudget.subMsgOverheadBytes);
+        budget.consumeSlots(count, DecodeBudget.mapEntrySlotBytes);
         final kBase = _pbBaseType(mfi.keyFieldType);
         final vBase = _pbBaseType(mfi.valueFieldType);
         final expKWt = _pbBaseToWireType(kBase);
@@ -333,6 +460,8 @@ abstract final class ProtobufOmniBufCodec {
           maxElements: options.maxCollectionElements,
         );
         budget.consume(count);
+        budget.consumeBytes(DecodeBudget.subMsgOverheadBytes);
+        budget.consumeSlots(count, DecodeBudget.arraySlotBytes);
         final baseType = _pbBaseType(fi.type);
         final expWt = _pbBaseToWireType(baseType);
         if (elemWt != expWt) {
@@ -529,6 +658,7 @@ abstract final class ProtobufOmniBufCodec {
       if (nextDepth > options.maxDepth) {
         throw OmniBufDepthLimitException(options.maxDepth);
       }
+      budget.consumeBytes(DecodeBudget.subMsgOverheadBytes);
       final len = r.readCheckedLength();
       final subEnd = r.pos + len;
       final subReader = r.subReader(r.pos, subEnd);
@@ -585,6 +715,11 @@ abstract final class ProtobufOmniBufCodec {
     } else if (base == _pbSfixed64) {
       w.writeSfixed64((val as Int64).toInt());
     } else if (base == _pbMessage || base == _pbGroup) {
+      if (depth + 1 > DecodeOptions.defaultMaxDepth) {
+        throw const OmniBufSerializeException(
+          'message encoding depth exceeded limit of ${DecodeOptions.defaultMaxDepth}',
+        );
+      }
       final slot = w.reserveLen2();
       if (val != null) {
         _encodeInto(w, val as GeneratedMessage, options, depth + 1);
@@ -643,6 +778,7 @@ abstract final class ProtobufOmniBufCodec {
       if (nextDepth > options.maxDepth) {
         throw OmniBufDepthLimitException(options.maxDepth);
       }
+      budget.consumeBytes(DecodeBudget.subMsgOverheadBytes);
       final len = r.readCheckedLength();
       final subEnd = r.pos + len;
       final subReader = r.subReader(r.pos, subEnd);

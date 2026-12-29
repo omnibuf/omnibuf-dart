@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'options.dart';
 import 'wire.dart';
 
 /// A field-level wire patch used by [spliceFields] to replace, insert, or delete
@@ -15,20 +16,52 @@ class FieldPatch {
   const FieldPatch(this.fieldNumber, this.encodedField);
 }
 
+int _skipOrValidateField0(
+  OmniBufReader r,
+  int fnum,
+  int wt,
+  int depth,
+  int maxDepth,
+  DecodeBudget Function() getBudget,
+) {
+  if (fnum == 0) {
+    final budget = getBudget();
+    validateField0SubMsg(
+      r,
+      depth,
+      maxDepth,
+      maxElements: budget.maxElements,
+      budget: budget,
+    );
+    return r.pos;
+  }
+  return fastSkipValue(r, wt);
+}
+
 /// Scans [src] in `O(fields)` time without decoding untouched containers and
 /// returns the `(valueStart, valueEnd, wireType)` of the **last** occurrence of
 /// [targetFieldNumber], or `null` if absent.
 ///
-/// Validates prefix-varint tags and container length bounds along the scan.
-(int, int, int)? findLastField(Uint8List src, int targetFieldNumber) {
+/// Validates prefix-varint tags, Field #0 metadata, and container length bounds
+/// along the scan.
+(int, int, int)? findLastField(
+  Uint8List src,
+  int targetFieldNumber, {
+  int depth = 0,
+  int maxDepth = DecodeOptions.defaultMaxDepth,
+}) {
   final r = OmniBufReader(src);
+  DecodeBudget? budget;
+  DecodeBudget getBudget() =>
+      budget ??= DecodeBudget(DecodeOptions.defaultMaxCollectionElements);
   (int, int, int)? found;
   while (r.hasMore) {
     final tag = r.readTag();
     final fnum = tag >> 4;
     final wt = tag & 0x0F;
     final valStart = r.pos;
-    final valEnd = fastSkipValue(r, wt);
+    final valEnd =
+        _skipOrValidateField0(r, fnum, wt, depth, maxDepth, getBudget);
     if (fnum == targetFieldNumber) {
       found = (valStart, valEnd, wt);
     }
@@ -38,15 +71,24 @@ class FieldPatch {
 
 /// Scans [src] and returns a list of `(valueStart, valueEnd, wireType)` for
 /// every occurrence of [targetFieldNumber] (needed for repeated/merged fields).
-List<(int, int, int)> findAllFields(Uint8List src, int targetFieldNumber) {
+List<(int, int, int)> findAllFields(
+  Uint8List src,
+  int targetFieldNumber, {
+  int depth = 0,
+  int maxDepth = DecodeOptions.defaultMaxDepth,
+}) {
   final r = OmniBufReader(src);
+  DecodeBudget? budget;
+  DecodeBudget getBudget() =>
+      budget ??= DecodeBudget(DecodeOptions.defaultMaxCollectionElements);
   final found = <(int, int, int)>[];
   while (r.hasMore) {
     final tag = r.readTag();
     final fnum = tag >> 4;
     final wt = tag & 0x0F;
     final valStart = r.pos;
-    final valEnd = fastSkipValue(r, wt);
+    final valEnd =
+        _skipOrValidateField0(r, fnum, wt, depth, maxDepth, getBudget);
     if (fnum == targetFieldNumber) {
       found.add((valStart, valEnd, wt));
     }
@@ -59,16 +101,22 @@ List<(int, int, int)> findAllFields(Uint8List src, int targetFieldNumber) {
 (int, int, int)? findLastFieldWithWireType(
   Uint8List src,
   int targetFieldNumber,
-  int expectedWt,
-) {
+  int expectedWt, {
+  int depth = 0,
+  int maxDepth = DecodeOptions.defaultMaxDepth,
+}) {
   final r = OmniBufReader(src);
+  DecodeBudget? budget;
+  DecodeBudget getBudget() =>
+      budget ??= DecodeBudget(DecodeOptions.defaultMaxCollectionElements);
   (int, int, int)? found;
   while (r.hasMore) {
     final tag = r.readTag();
     final fnum = tag >> 4;
     final wt = tag & 0x0F;
     final valStart = r.pos;
-    final valEnd = fastSkipValue(r, wt);
+    final valEnd =
+        _skipOrValidateField0(r, fnum, wt, depth, maxDepth, getBudget);
     if (fnum == targetFieldNumber && wt == expectedWt) {
       found = (valStart, valEnd, wt);
     }
@@ -78,14 +126,22 @@ List<(int, int, int)> findAllFields(Uint8List src, int targetFieldNumber) {
 
 /// Scans [src] and returns the wire type of the **last** boolean occurrence
 /// (`WireBoolFalse` or `WireBoolTrue`) of [targetFieldNumber], or `null` if absent.
-int? findLastBoolField(Uint8List src, int targetFieldNumber) {
+int? findLastBoolField(
+  Uint8List src,
+  int targetFieldNumber, {
+  int depth = 0,
+  int maxDepth = DecodeOptions.defaultMaxDepth,
+}) {
   final r = OmniBufReader(src);
+  DecodeBudget? budget;
+  DecodeBudget getBudget() =>
+      budget ??= DecodeBudget(DecodeOptions.defaultMaxCollectionElements);
   int? found;
   while (r.hasMore) {
     final tag = r.readTag();
     final fnum = tag >> 4;
     final wt = tag & 0x0F;
-    fastSkipValue(r, wt);
+    _skipOrValidateField0(r, fnum, wt, depth, maxDepth, getBudget);
     if (fnum == targetFieldNumber &&
         (wt == WireType.boolFalse || wt == WireType.boolTrue)) {
       found = wt;
@@ -104,14 +160,22 @@ bool _matchesExpectedWireType(int expectedWt, int actualWt) {
 /// Scans [src] and returns the field number of the **last** matching occurrence
 /// among [expectedWireTypes] (mapping field number to expected wire type, where
 /// `WireType.boolFalse` matches both boolean wire types), or `0` if none match.
-int findLastOneofField(Uint8List src, Map<int, int> expectedWireTypes) {
+int findLastOneofField(
+  Uint8List src,
+  Map<int, int> expectedWireTypes, {
+  int depth = 0,
+  int maxDepth = DecodeOptions.defaultMaxDepth,
+}) {
   final r = OmniBufReader(src);
+  DecodeBudget? budget;
+  DecodeBudget getBudget() =>
+      budget ??= DecodeBudget(DecodeOptions.defaultMaxCollectionElements);
   var active = 0;
   while (r.hasMore) {
     final tag = r.readTag();
     final fnum = tag >> 4;
     final wt = tag & 0x0F;
-    fastSkipValue(r, wt);
+    _skipOrValidateField0(r, fnum, wt, depth, maxDepth, getBudget);
     final expected = expectedWireTypes[fnum];
     if (expected != null && _matchesExpectedWireType(expected, wt)) {
       active = fnum;
@@ -127,16 +191,22 @@ int findLastOneofField(Uint8List src, Map<int, int> expectedWireTypes) {
 List<(int, int)> findActiveOneofSubMsgFields(
   Uint8List src,
   int targetFieldNumber,
-  Map<int, int> oneofWireTypes,
-) {
+  Map<int, int> oneofWireTypes, {
+  int depth = 0,
+  int maxDepth = DecodeOptions.defaultMaxDepth,
+}) {
   final r = OmniBufReader(src);
+  DecodeBudget? budget;
+  DecodeBudget getBudget() =>
+      budget ??= DecodeBudget(DecodeOptions.defaultMaxCollectionElements);
   final found = <(int, int)>[];
   while (r.hasMore) {
     final tag = r.readTag();
     final fnum = tag >> 4;
     final wt = tag & 0x0F;
     final valStart = r.pos;
-    final valEnd = fastSkipValue(r, wt);
+    final valEnd =
+        _skipOrValidateField0(r, fnum, wt, depth, maxDepth, getBudget);
     final expected = oneofWireTypes[fnum];
     if (expected != null && _matchesExpectedWireType(expected, wt)) {
       if (fnum == targetFieldNumber) {
@@ -152,25 +222,38 @@ List<(int, int)> findActiveOneofSubMsgFields(
 /// Splices [patches] into [src] without decoding untouched fields, appending
 /// the resulting packet into [dst] (preserving any existing prefix in [dst]).
 ///
-/// Never mutates [src]. Validates structural framing and UTF-8 of [src] when
-/// [validate] is `true` (default).
+/// Never mutates [src]. Validates Field #0 metadata and structural framing on
+/// every pass, plus full nested validation and UTF-8 of [src] when [validate]
+/// is `true` (default).
 Uint8List spliceFields(
   Uint8List src,
   List<FieldPatch> patches, {
   OmniBufWriter? writer,
   Uint8List? prefix,
   bool validate = true,
+  int depth = 0,
+  int maxDepth = DecodeOptions.defaultMaxDepth,
 }) {
   if (validate) {
-    validatePacket(src, validateStrings: true);
+    validatePacketAtDepth(
+      src,
+      depth: depth,
+      maxDepth: maxDepth,
+      validateStrings: true,
+    );
   }
   if (patches.isEmpty) {
-    // Still validate structural framing of src when full validation was skipped.
+    // Still validate structural framing and Field #0 of src when full validation was skipped.
     if (!validate) {
       final r = OmniBufReader(src);
+      DecodeBudget? budget;
+      DecodeBudget getBudget() =>
+          budget ??= DecodeBudget(DecodeOptions.defaultMaxCollectionElements);
       while (r.hasMore) {
         final tag = r.readTag();
-        fastSkipValue(r, tag & 0x0F);
+        final fnum = tag >> 4;
+        final wt = tag & 0x0F;
+        _skipOrValidateField0(r, fnum, wt, depth, maxDepth, getBudget);
       }
     }
     if (writer != null) {
@@ -202,6 +285,9 @@ Uint8List spliceFields(
 
   final emitted = <int>{};
   final r = OmniBufReader(src);
+  DecodeBudget? budget;
+  DecodeBudget getBudget() =>
+      budget ??= DecodeBudget(DecodeOptions.defaultMaxCollectionElements);
   var copyStart = 0;
 
   while (r.hasMore) {
@@ -209,7 +295,9 @@ Uint8List spliceFields(
     final tag = r.readTag();
     final fnum = tag >> 4;
     final wt = tag & 0x0F;
-    final fieldEnd = fastSkipValue(r, wt);
+    final fieldEnd = validate
+        ? fastSkipValue(r, wt)
+        : _skipOrValidateField0(r, fnum, wt, depth, maxDepth, getBudget);
 
     if (patchMap.containsKey(fnum)) {
       if (fieldStart > copyStart) {
@@ -256,9 +344,18 @@ Uint8List spliceFields(
 /// splices only dirty fields into [rawBytes].
 abstract class OpaqueMessage {
   final Uint8List rawBytes;
+  final DecodeOptions decodeOptions;
+  final int _depth;
   final Map<int, Uint8List?> _dirty = <int, Uint8List?>{};
 
-  OpaqueMessage(this.rawBytes);
+  OpaqueMessage(
+    this.rawBytes, {
+    this.decodeOptions = DecodeOptions.defaults,
+    int depth = 0,
+  }) : _depth = depth;
+
+  /// Current container nesting depth of this opaque view (`0` for root packets).
+  int get opaqueDepth => _depth;
 
   /// Records a raw encoded `[Tag][Value]` patch for [fieldNumber].
   void setPatch(int fieldNumber, Uint8List? encodedField) {
@@ -275,33 +372,64 @@ abstract class OpaqueMessage {
   void clearPatches() => _dirty.clear();
 
   /// Splices all pending mutations into [rawBytes], optionally prepending [prefix].
-  /// Set [validate] to `true` (or use [tryMarshal]) to run full packet and UTF-8 validation.
+  /// Always validates Field #0 metadata and structural framing. Set [validate] to
+  /// `true` (or use [tryMarshal]) to run full nested packet and UTF-8 validation.
   Uint8List marshalAppend([Uint8List? prefix, bool validate = false]) {
+    final maxDepth = decodeOptions.validatedMaxDepth();
     if (_dirty.isEmpty) {
-      return spliceFields(rawBytes, const [],
-          prefix: prefix, validate: validate);
+      return spliceFields(
+        rawBytes,
+        const [],
+        prefix: prefix,
+        validate: validate,
+        depth: _depth,
+        maxDepth: maxDepth,
+      );
     }
     final patches = <FieldPatch>[
       for (final e in _dirty.entries) FieldPatch(e.key, e.value),
     ];
-    return spliceFields(rawBytes, patches, prefix: prefix, validate: validate);
+    return spliceFields(
+      rawBytes,
+      patches,
+      prefix: prefix,
+      validate: validate,
+      depth: _depth,
+      maxDepth: maxDepth,
+    );
   }
 
   /// Validated alias for [marshalAppend] that runs full packet and UTF-8 validation.
   Uint8List tryMarshal([Uint8List? prefix]) => marshalAppend(prefix, true);
 
   /// Fast single-field splice into a reusable [OmniBufWriter] (zero extra copy when using [writer.viewBytes]).
-  /// Validates structural framing and UTF-8 of [rawBytes] when [validate] is `true` (default).
+  /// Always validates Field #0 metadata and structural framing, plus full packet
+  /// and UTF-8 validation of [rawBytes] when [validate] is `true` (default).
   void marshalInto(OmniBufWriter writer, {bool validate = true}) {
+    final maxDepth = decodeOptions.validatedMaxDepth();
     if (validate) {
-      validatePacket(rawBytes, validateStrings: true);
+      validatePacketAtDepth(
+        rawBytes,
+        depth: _depth,
+        maxDepth: maxDepth,
+        validateStrings: true,
+        maxElements: decodeOptions.maxCollectionElements,
+        maxAllocBytes: decodeOptions.maxAllocBytes,
+      );
     }
     if (_dirty.isEmpty) {
       if (!validate) {
         final r = OmniBufReader(rawBytes);
+        DecodeBudget? budget;
+        DecodeBudget getBudget() => budget ??= DecodeBudget(
+              decodeOptions.maxCollectionElements,
+              maxAllocBytes: decodeOptions.maxAllocBytes,
+            );
         while (r.hasMore) {
           final tag = r.readTag();
-          fastSkipValue(r, tag & 0x0F);
+          final fnum = tag >> 4;
+          final wt = tag & 0x0F;
+          _skipOrValidateField0(r, fnum, wt, _depth, maxDepth, getBudget);
         }
       }
       writer.writeRawBytes(rawBytes);
@@ -309,13 +437,20 @@ abstract class OpaqueMessage {
     }
     final emitted = <int>{};
     final r = OmniBufReader(rawBytes);
+    DecodeBudget? budget;
+    DecodeBudget getBudget() => budget ??= DecodeBudget(
+          decodeOptions.maxCollectionElements,
+          maxAllocBytes: decodeOptions.maxAllocBytes,
+        );
     var copyStart = 0;
     while (r.hasMore) {
       final fieldStart = r.pos;
       final tag = r.readTag();
       final fnum = tag >> 4;
       final wt = tag & 0x0F;
-      final fieldEnd = fastSkipValue(r, wt);
+      final fieldEnd = validate
+          ? fastSkipValue(r, wt)
+          : _skipOrValidateField0(r, fnum, wt, _depth, maxDepth, getBudget);
       if (_dirty.containsKey(fnum)) {
         if (fieldStart > copyStart) {
           writer.writeRawSlice(rawBytes, copyStart, fieldStart);

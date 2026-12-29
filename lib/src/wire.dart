@@ -730,6 +730,16 @@ String decodeStrictUtf8(Uint8List buf, int start, int end) {
 /// decode or validation pass so chunked collections or repeated structures
 /// cannot bypass `DecodeOptions.maxCollectionElements` or `DecodeOptions.maxAllocBytes`.
 class DecodeBudget {
+  /// Per-object allocation overhead charged for each decoded submessage or
+  /// container header so empty-container floods cannot bypass [maxAllocBytes].
+  static const int subMsgOverheadBytes = 32;
+
+  /// Per-element slot allocation cost charged for `WireArray` elements.
+  static const int arraySlotBytes = 8;
+
+  /// Per-entry slot allocation cost charged for `WireMap` entries.
+  static const int mapEntrySlotBytes = 16;
+
   final int maxElements;
   final int maxAllocBytes;
   int elements = 0;
@@ -756,6 +766,24 @@ class DecodeBudget {
       );
     }
     allocBytes += bytes;
+  }
+
+  /// Charges `count * bytesPerSlot` bytes against [maxAllocBytes] without
+  /// risking 64-bit integer overflow.
+  void consumeSlots(int count, int bytesPerSlot) {
+    if (count < 0 || bytesPerSlot < 0) {
+      throw OmniBufAllocationLimitException(
+        'cumulative allocated bytes exceeds limit $maxAllocBytes',
+      );
+    }
+    if (count == 0 || bytesPerSlot == 0) return;
+    final rem = maxAllocBytes - allocBytes;
+    if (count > rem ~/ bytesPerSlot) {
+      throw OmniBufAllocationLimitException(
+        'cumulative allocated bytes exceeds limit $maxAllocBytes',
+      );
+    }
+    allocBytes += count * bytesPerSlot;
   }
 }
 
@@ -1083,11 +1111,37 @@ void validatePacket(
   int maxElements = DecodeOptions.defaultMaxCollectionElements,
   int maxAllocBytes = DecodeOptions.defaultMaxAllocBytes,
 }) {
+  validatePacketAtDepth(
+    data,
+    depth: 0,
+    maxDepth: maxDepth,
+    validateStrings: validateStrings,
+    maxElements: maxElements,
+    maxAllocBytes: maxAllocBytes,
+  );
+}
+
+/// Validates an OmniBuf packet body starting at container nesting [depth]
+/// against [maxDepth], container bounds, Field #0 metadata, and optionally
+/// strict UTF-8 on every `WireString`.
+void validatePacketAtDepth(
+  Uint8List data, {
+  int depth = 0,
+  int maxDepth = DecodeOptions.defaultMaxDepth,
+  bool validateStrings = true,
+  int maxElements = DecodeOptions.defaultMaxCollectionElements,
+  int maxAllocBytes = DecodeOptions.defaultMaxAllocBytes,
+  DecodeBudget? budget,
+}) {
   if (maxDepth < 1 || maxDepth > DecodeOptions.defaultMaxDepth) {
     throw RangeError.range(
         maxDepth, 1, DecodeOptions.defaultMaxDepth, 'maxDepth');
   }
-  final budget = DecodeBudget(maxElements, maxAllocBytes: maxAllocBytes);
+  if (depth < 0 || depth > maxDepth) {
+    throw OmniBufDepthLimitException(maxDepth);
+  }
+  final effectiveBudget =
+      budget ?? DecodeBudget(maxElements, maxAllocBytes: maxAllocBytes);
   final r = OmniBufReader(data);
   while (r.hasMore) {
     final tag = r.readTag();
@@ -1096,21 +1150,21 @@ void validatePacket(
     if (fnum == 0) {
       validateField0SubMsg(
         r,
-        0,
+        depth,
         maxDepth,
-        maxElements: maxElements,
+        maxElements: effectiveBudget.maxElements,
         validateStrings: validateStrings,
-        budget: budget,
+        budget: effectiveBudget,
       );
     } else {
       skipAndValidateValue(
         r,
         wt,
-        0,
+        depth,
         maxDepth,
         validateStrings: validateStrings,
-        maxElements: maxElements,
-        budget: budget,
+        maxElements: effectiveBudget.maxElements,
+        budget: effectiveBudget,
       );
     }
   }

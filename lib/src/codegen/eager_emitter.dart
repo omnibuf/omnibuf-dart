@@ -28,7 +28,14 @@ void emitEagerMessage(
   _emitConstructor(sb, className, sortedFields, fieldNames, ctx);
   _emitReset(sb, sortedFields, fieldNames, realOneofIndices, oneofNames, ctx);
   _emitEstimateBodyBytes(sb, sortedFields, fieldNames, oneofNames, ctx);
-  _emitBuildSchemaMeta(sb, fullName, sortedFields, ctx);
+  _emitBuildSchemaMeta(
+    sb,
+    fullName,
+    sortedFields,
+    fieldNames,
+    oneofNames,
+    ctx,
+  );
   _emitEncode(sb);
   _emitEncodeInto(sb, sortedFields, fieldNames, oneofNames, ctx);
   _emitDecode(sb, className);
@@ -327,42 +334,145 @@ void _emitBuildSchemaMeta(
   StringBuffer sb,
   String fullName,
   List<ProtoFieldDescriptor> sortedFields,
+  Map<int, String> fieldNames,
+  Map<int, String> oneofNames,
   CodegenContext ctx,
 ) {
-  sb.writeln('  static ob.SchemaMeta buildSchemaMeta({int maxDepth = 16}) {');
-  sb.writeln('    return _buildSchemaMeta(0, maxDepth);');
-  sb.writeln('  }');
-  sb.writeln();
+  final msgChildFields = <ProtoFieldDescriptor>[];
+  for (final f in sortedFields) {
+    if (ctx.isMapField(f)) {
+      final (_, vf) = ctx.mapEntryFor(f);
+      if (ctx.isMessageType(vf)) {
+        msgChildFields.add(f);
+      }
+    } else if (ctx.isMessageType(f)) {
+      msgChildFields.add(f);
+    }
+  }
+
   sb.writeln(
-    '  static ob.SchemaMeta _buildSchemaMeta(int depth, int maxDepth) {',
+    '  static ob.SchemaMeta buildSchemaMeta({int maxDepth = 16, Set<String>? visited}) {',
   );
   sb.writeln('    final fields = <int, String>{');
   for (final f in sortedFields) {
     sb.writeln("      ${f.number}: '${f.name}',");
   }
   sb.writeln('    };');
-  sb.writeln('    final children = <int, ob.SchemaMeta>{};');
-  sb.writeln('    if (depth + 2 <= maxDepth) {');
-  for (final f in sortedFields) {
-    if (ctx.isMapField(f)) {
-      final (_, vf) = ctx.mapEntryFor(f);
-      if (ctx.isMessageType(vf)) {
-        final vt = ctx.typeOf(vf.typeName);
-        sb.writeln(
-          '      children[${f.number}] = $vt.buildSchemaMeta(maxDepth: maxDepth - depth - 2);',
-        );
+  if (msgChildFields.isEmpty) {
+    sb.writeln(
+      "    return ob.SchemaMeta(typeName: '$fullName', fields: fields);",
+    );
+  } else {
+    sb.writeln('    final seen = visited ?? <String>{};');
+    sb.writeln('    final children = <int, ob.SchemaMeta>{};');
+    sb.writeln("    if (maxDepth >= 2 && seen.add('$fullName')) {");
+    sb.writeln('      try {');
+    for (final f in msgChildFields) {
+      final String targetFqn;
+      final String targetType;
+      if (ctx.isMapField(f)) {
+        final (_, vf) = ctx.mapEntryFor(f);
+        targetFqn = normalizeFqn(vf.typeName).substring(1);
+        targetType = ctx.typeOf(vf.typeName);
+      } else {
+        targetFqn = normalizeFqn(f.typeName).substring(1);
+        targetType = ctx.typeOf(f.typeName);
       }
-    } else if (ctx.isMessageType(f)) {
-      final mt = ctx.typeOf(f.typeName);
+      sb.writeln("        if (!seen.contains('$targetFqn')) {");
       sb.writeln(
-        '      children[${f.number}] = $mt.buildSchemaMeta(maxDepth: maxDepth - depth - 2);',
+        '          children[${f.number}] = $targetType.buildSchemaMeta(maxDepth: maxDepth - 2, visited: seen);',
       );
+      sb.writeln('        }');
     }
+    sb.writeln('      } finally {');
+    sb.writeln("        seen.remove('$fullName');");
+    sb.writeln('      }');
+    sb.writeln('    }');
+    sb.writeln(
+      "    return ob.SchemaMeta(typeName: '$fullName', fields: fields, children: children);",
+    );
   }
-  sb.writeln('    }');
+  sb.writeln('  }');
+  sb.writeln();
+
+  sb.writeln('  ob.SchemaMeta buildInstanceSchemaMeta({int maxDepth = 30}) {');
+  sb.writeln("    final meta = ob.SchemaMeta(typeName: '$fullName');");
+  sb.writeln('    populateSchemaMeta(meta, maxDepth, Set<Object>.identity());');
+  sb.writeln('    return meta;');
+  sb.writeln('  }');
+  sb.writeln();
+
   sb.writeln(
-    "    return ob.SchemaMeta(typeName: '$fullName', fields: fields, children: children);",
+    '  void populateSchemaMeta(ob.SchemaMeta target, int maxDepth, Set<Object> visiting) {',
   );
+  sb.writeln('    if (!visiting.add(this)) {');
+  sb.writeln(
+    "      throw const ob.OmniBufSerializeException('cyclic message graph detected while building SchemaMeta');",
+  );
+  sb.writeln('    }');
+  sb.writeln('    try {');
+  sb.writeln('      if (target.typeName.isEmpty) {');
+  sb.writeln("        target.typeName = '$fullName';");
+  sb.writeln('      }');
+  for (final f in sortedFields) {
+    sb.writeln("      target.fields[${f.number}] = '${f.name}';");
+  }
+  if (msgChildFields.isNotEmpty) {
+    sb.writeln('      if (maxDepth >= 2) {');
+    for (final f in msgChildFields) {
+      final fname = fieldNames[f.number]!;
+      if (ctx.isMapField(f)) {
+        sb.writeln('        if (this.$fname.isNotEmpty) {');
+        sb.writeln(
+          '          final childTarget = target.children.putIfAbsent(${f.number}, ob.SchemaMeta.new);',
+        );
+        sb.writeln('          for (final v in this.$fname.values) {');
+        sb.writeln(
+          '            v.populateSchemaMeta(childTarget, maxDepth - 2, visiting);',
+        );
+        sb.writeln('          }');
+        sb.writeln('        }');
+      } else if (f.label == 3) {
+        sb.writeln('        if (this.$fname.isNotEmpty) {');
+        sb.writeln(
+          '          final childTarget = target.children.putIfAbsent(${f.number}, ob.SchemaMeta.new);',
+        );
+        sb.writeln(
+          '          for (var i = 0; i < this.$fname.length; i++) {',
+        );
+        sb.writeln(
+          '            this.$fname[i].populateSchemaMeta(childTarget, maxDepth - 2, visiting);',
+        );
+        sb.writeln('          }');
+        sb.writeln('        }');
+      } else if (f.isRealOneof) {
+        final oname = oneofNames[f.oneofIndex!]!;
+        sb.writeln(
+          '        if (this._which_$oname == ${f.number} && this._$fname != null) {',
+        );
+        sb.writeln(
+          '          final childTarget = target.children.putIfAbsent(${f.number}, ob.SchemaMeta.new);',
+        );
+        sb.writeln(
+          '          this._$fname!.populateSchemaMeta(childTarget, maxDepth - 2, visiting);',
+        );
+        sb.writeln('        }');
+      } else {
+        sb.writeln('        if (this.$fname != null) {');
+        sb.writeln(
+          '          final childTarget = target.children.putIfAbsent(${f.number}, ob.SchemaMeta.new);',
+        );
+        sb.writeln(
+          '          this.$fname!.populateSchemaMeta(childTarget, maxDepth - 2, visiting);',
+        );
+        sb.writeln('        }');
+      }
+    }
+    sb.writeln('      }');
+  }
+  sb.writeln('    } finally {');
+  sb.writeln('      visiting.remove(this);');
+  sb.writeln('    }');
   sb.writeln('  }');
   sb.writeln();
 }
@@ -373,7 +483,7 @@ void _emitEncode(StringBuffer sb) {
   );
   sb.writeln('    final w = ob.OmniBufWriter(estimateBodyBytes());');
   sb.writeln('    if (options.selfDescribing) {');
-  sb.writeln('      buildSchemaMeta().writeField0(w);');
+  sb.writeln('      buildInstanceSchemaMeta().writeField0(w, maxDepth: 30);');
   sb.writeln('    }');
   sb.writeln('    encodeInto(w, options: options);');
   sb.writeln('    return w.toBytes();');
@@ -465,6 +575,11 @@ void _emitEncodeMapField(
 ) {
   final (kf, vf) = ctx.mapEntryFor(f);
   sb.writeln('    if (this.$fname.isNotEmpty) {');
+  sb.writeln('      if (depth + 1 > ob.DecodeOptions.defaultMaxDepth) {');
+  sb.writeln(
+    "        throw const ob.OmniBufSerializeException('message encoding depth exceeded limit of \${ob.DecodeOptions.defaultMaxDepth}');",
+  );
+  sb.writeln('      }');
   sb.writeln('      w.writeTag(${f.number}, ob.WireType.map);');
   sb.writeln('      final slot = w.reserveLen2();');
   sb.writeln('      w.writeByte(${wireTypeConst(kf.type)});');
@@ -499,6 +614,11 @@ void _emitEncodeRepeatedField(
   CodegenContext ctx,
 ) {
   sb.writeln('    if (this.$fname.isNotEmpty) {');
+  sb.writeln('      if (depth + 1 > ob.DecodeOptions.defaultMaxDepth) {');
+  sb.writeln(
+    "        throw const ob.OmniBufSerializeException('message encoding depth exceeded limit of \${ob.DecodeOptions.defaultMaxDepth}');",
+  );
+  sb.writeln('      }');
   sb.writeln('      w.writeTag(${f.number}, ob.WireType.array);');
   sb.writeln('      final slot = w.reserveLen2();');
   sb.writeln('      w.writeByte(${wireTypeConst(f.type)});');
@@ -657,6 +777,9 @@ void _emitDecodeMapField(
     '            throw ob.OmniBufDepthLimitException(options.maxDepth);',
   );
   sb.writeln('          }');
+  sb.writeln(
+    '          activeBudget.consumeBytes(ob.DecodeBudget.subMsgOverheadBytes);',
+  );
   sb.writeln('          final len = r.readCheckedLength();');
   sb.writeln('          final bodyEnd = r.pos + len;');
   sb.writeln('          final body = r.subReader(r.pos, bodyEnd);');
@@ -664,6 +787,12 @@ void _emitDecodeMapField(
     '          final (kWt, vWt, count) = body.readMapHeader(maxElements: options.maxCollectionElements);',
   );
   sb.writeln('          activeBudget.consume(count);');
+  sb.writeln(
+    '          activeBudget.consumeBytes(ob.DecodeBudget.subMsgOverheadBytes);',
+  );
+  sb.writeln(
+    '          activeBudget.consumeSlots(count, ob.DecodeBudget.mapEntrySlotBytes);',
+  );
   sb.writeln(
     '          if (kWt != ${wireTypeConst(kf.type)} || vWt != ${wireTypeConst(vf.type)}) {',
   );
@@ -683,6 +812,9 @@ void _emitDecodeMapField(
       '              throw ob.OmniBufDepthLimitException(options.maxDepth);',
     );
     sb.writeln('            }');
+    sb.writeln(
+      '            activeBudget.consumeBytes(ob.DecodeBudget.subMsgOverheadBytes);',
+    );
     sb.writeln('            final vLen = body.readCheckedLength();');
     sb.writeln('            final vEnd = body.pos + vLen;');
     sb.writeln(
@@ -726,6 +858,9 @@ void _emitDecodeRepeatedField(
     '            throw ob.OmniBufDepthLimitException(options.maxDepth);',
   );
   sb.writeln('          }');
+  sb.writeln(
+    '          activeBudget.consumeBytes(ob.DecodeBudget.subMsgOverheadBytes);',
+  );
   sb.writeln('          final len = r.readCheckedLength();');
   sb.writeln('          final bodyEnd = r.pos + len;');
   sb.writeln('          final body = r.subReader(r.pos, bodyEnd);');
@@ -733,6 +868,12 @@ void _emitDecodeRepeatedField(
     '          final (elemWt, count) = body.readArrayHeader(maxElements: options.maxCollectionElements);',
   );
   sb.writeln('          activeBudget.consume(count);');
+  sb.writeln(
+    '          activeBudget.consumeBytes(ob.DecodeBudget.subMsgOverheadBytes);',
+  );
+  sb.writeln(
+    '          activeBudget.consumeSlots(count, ob.DecodeBudget.arraySlotBytes);',
+  );
   sb.writeln('          if (elemWt != ${wireTypeConst(f.type)}) {');
   sb.writeln(
     "            throw ob.OmniBufTypeMismatchException('${f.name} WireArray ElementType mismatch: \$elemWt');",
@@ -747,6 +888,9 @@ void _emitDecodeRepeatedField(
       '              throw ob.OmniBufDepthLimitException(options.maxDepth);',
     );
     sb.writeln('            }');
+    sb.writeln(
+      '            activeBudget.consumeBytes(ob.DecodeBudget.subMsgOverheadBytes);',
+    );
     sb.writeln('            final iLen = body.readCheckedLength();');
     sb.writeln('            final iEnd = body.pos + iLen;');
     sb.writeln(
@@ -792,6 +936,9 @@ void _emitDecodeSubMsgField(
     '            throw ob.OmniBufDepthLimitException(options.maxDepth);',
   );
   sb.writeln('          }');
+  sb.writeln(
+    '          activeBudget.consumeBytes(ob.DecodeBudget.subMsgOverheadBytes);',
+  );
   sb.writeln('          final len = r.readCheckedLength();');
   sb.writeln('          final subEnd = r.pos + len;');
   sb.writeln('          final sub = r.subReader(r.pos, subEnd);');

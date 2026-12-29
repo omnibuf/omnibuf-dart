@@ -1,5 +1,6 @@
 import 'dart:typed_data';
 
+import 'package:fixnum/fixnum.dart' show Int64;
 import 'package:omnibuf/omnibuf.dart';
 import 'package:omnibuf/src/generated/omnibuf/bench/peer.omnibuf.dart'
     as gen_peer;
@@ -26,6 +27,38 @@ class _EmptyPbMsg extends GeneratedMessage {
 }
 
 class _DummyObj {}
+
+class _BudgetPbMsg extends GeneratedMessage {
+  static final BuilderInfo _i = BuilderInfo(
+    'BudgetPbMsg',
+    package: const PackageName('omnibuf.test'),
+    createEmptyInstance: create,
+  )
+    ..aOM<_EmptyPbMsg>(8, 'sub', subBuilder: _EmptyPbMsg.create)
+    ..p<int>(10, 'nums', PbFieldType.KU3)
+    ..m<String, Int64>(
+      12,
+      'scores',
+      keyFieldType: PbFieldType.OS,
+      valueFieldType: PbFieldType.OU6,
+    )
+    ..hasRequiredFields = false;
+
+  _BudgetPbMsg() : super();
+  static _BudgetPbMsg create() => _BudgetPbMsg();
+  @override
+  _BudgetPbMsg createEmptyInstance() => create();
+  @override
+  _BudgetPbMsg clone() => _BudgetPbMsg()..mergeFromMessage(this);
+  @override
+  BuilderInfo get info_ => _i;
+}
+
+class _BudgetSchemaObj {
+  _DummyObj? sub;
+  List<int> nums = <int>[];
+  Map<String, int> scores = <String, int>{};
+}
 
 void main() {
   group('Prefix-Varint & ZigZag', () {
@@ -300,6 +333,194 @@ void main() {
           options: const DecodeOptions(maxAllocBytes: 100),
         ),
         returnsNormally,
+      );
+    });
+
+    test(
+        'enforces maxAllocBytes on empty WireSubMsg floods, arrays, and maps across all 5 tiers',
+        () {
+      // 1. Empty WireSubMsg flood: 20 repeated empty field #8 submessages (20 * 32 = 640B > 256B).
+      final subFloodW = OmniBufWriter();
+      for (var i = 0; i < 20; i++) {
+        subFloodW.writeTag(8, WireType.subMsg);
+        subFloodW.writeVarint(0);
+      }
+      final subFlood = subFloodW.toBytes();
+
+      // 2. Scalar WireArray: 64 uint32 elements (32 + 64 * 8 = 544B > 256B).
+      final arrW = OmniBufWriter();
+      arrW.writeTag(10, WireType.array);
+      final arrSlot = arrW.reserveLen2();
+      arrW.writeByte(WireType.uint);
+      arrW.writeVarint(64);
+      for (var i = 0; i < 64; i++) {
+        arrW.writeVarint(i);
+      }
+      arrW.patchLen2(arrSlot);
+      final arrBytes = arrW.toBytes();
+
+      // 3. WireMap with empty string keys (0 string bytes, 32 + 32 * 16 = 544B > 256B).
+      final mapW = OmniBufWriter();
+      mapW.writeTag(12, WireType.map);
+      final mapSlot = mapW.reserveLen2();
+      mapW.writeByte(WireType.string);
+      mapW.writeByte(WireType.uint);
+      mapW.writeVarint(32);
+      for (var i = 0; i < 32; i++) {
+        mapW.writeString('');
+        mapW.writeVarint(i);
+      }
+      mapW.patchLen2(mapSlot);
+      final mapBytes = mapW.toBytes();
+
+      // 4. WireArray of strings to verify Opaque readScalarExpr budget propagation.
+      final strArrW = OmniBufWriter();
+      strArrW.writeTag(9, WireType.array);
+      final strArrSlot = strArrW.reserveLen2();
+      strArrW.writeByte(WireType.string);
+      strArrW.writeVarint(4);
+      for (var i = 0; i < 4; i++) {
+        strArrW.writeString('x' * 80);
+      }
+      strArrW.patchLen2(strArrSlot);
+      final strArrBytes = strArrW.toBytes();
+
+      final emptySubSchema = OmniBufSchema<_DummyObj>(
+        name: 'EmptySub',
+        create: _DummyObj.new,
+        fields: const [],
+      );
+      final budgetSchema = OmniBufSchema<_BudgetSchemaObj>(
+        name: 'BudgetObj',
+        create: _BudgetSchemaObj.new,
+        fields: [
+          OmniFieldDef(
+            id: 8,
+            name: 'sub',
+            kind: OmniFieldKind.message,
+            subSchema: () => emptySubSchema,
+            get: (m) => m.sub,
+            set: (m, v) => m.sub = v as _DummyObj?,
+          ),
+          OmniFieldDef(
+            id: 10,
+            name: 'nums',
+            kind: OmniFieldKind.repeated,
+            elementKind: OmniFieldKind.uint32,
+            get: (m) => m.nums,
+            set: (m, v) => m.nums = (v as List).cast<int>(),
+          ),
+          OmniFieldDef(
+            id: 12,
+            name: 'scores',
+            kind: OmniFieldKind.map,
+            keyKind: OmniFieldKind.string,
+            valueKind: OmniFieldKind.uint64,
+            get: (m) => m.scores,
+            set: (m, v) => m.scores = (v as Map).cast<String, int>(),
+          ),
+        ],
+      );
+
+      const tight = DecodeOptions(maxAllocBytes: 256);
+      const generous = DecodeOptions(maxAllocBytes: 4096);
+
+      for (final pkt in [subFlood, arrBytes, mapBytes]) {
+        // Tier 4: Blind
+        expect(
+          () => decodeBlind(pkt, options: tight),
+          throwsA(isA<OmniBufAllocationLimitException>()),
+        );
+        expect(() => decodeBlind(pkt, options: generous), returnsNormally);
+
+        // Tier 1: Eager
+        expect(
+          () => gen_conf.TestAllTypes.decode(pkt, options: tight),
+          throwsA(isA<OmniBufAllocationLimitException>()),
+        );
+        expect(
+          () => gen_conf.TestAllTypes.decode(pkt, options: generous),
+          returnsNormally,
+        );
+
+        // Tier 3: OmniBufSchema
+        expect(
+          () => budgetSchema.decode(pkt, options: tight),
+          throwsA(isA<OmniBufAllocationLimitException>()),
+        );
+        expect(
+            () => budgetSchema.decode(pkt, options: generous), returnsNormally);
+
+        // Tier 2: ProtobufOmniBufCodec
+        expect(
+          () => ProtobufOmniBufCodec.decodeInto(
+            pkt,
+            _BudgetPbMsg(),
+            options: tight,
+          ),
+          throwsA(isA<OmniBufAllocationLimitException>()),
+        );
+        expect(
+          () => ProtobufOmniBufCodec.decodeInto(
+            pkt,
+            _BudgetPbMsg(),
+            options: generous,
+          ),
+          returnsNormally,
+        );
+      }
+
+      // Tier 1: Opaque
+      expect(
+        () => gen_conf.OpaqueTestAllTypes(subFlood, decodeOptions: tight)
+            .f8SubMsgOpaque,
+        throwsA(isA<OmniBufAllocationLimitException>()),
+      );
+      expect(
+        () => gen_conf.OpaqueTestAllTypes(subFlood, decodeOptions: tight)
+            .f8SubMsg,
+        throwsA(isA<OmniBufAllocationLimitException>()),
+      );
+      expect(
+        () => gen_conf.OpaqueTestAllTypes(subFlood, decodeOptions: generous)
+            .f8SubMsg,
+        returnsNormally,
+      );
+      expect(
+        () => gen_conf.OpaqueTestAllTypes(arrBytes, decodeOptions: tight)
+            .f10Uint32Arr,
+        throwsA(isA<OmniBufAllocationLimitException>()),
+      );
+      expect(
+        () => gen_conf.OpaqueTestAllTypes(arrBytes, decodeOptions: generous)
+            .f10Uint32Arr,
+        returnsNormally,
+      );
+      expect(
+        () => gen_conf.OpaqueTestAllTypes(mapBytes, decodeOptions: tight)
+            .f12MapStrUint,
+        throwsA(isA<OmniBufAllocationLimitException>()),
+      );
+      expect(
+        () => gen_conf.OpaqueTestAllTypes(mapBytes, decodeOptions: generous)
+            .f12MapStrUint,
+        returnsNormally,
+      );
+      expect(
+        () => gen_conf.OpaqueTestAllTypes(strArrBytes, decodeOptions: tight)
+            .f9StringArr,
+        throwsA(isA<OmniBufAllocationLimitException>()),
+      );
+      expect(
+        () => gen_conf.OpaqueTestAllTypes(strArrBytes, decodeOptions: generous)
+            .f9StringArr,
+        returnsNormally,
+      );
+
+      // Overflow guard in DecodeBudget.consumeSlots.
+      expect(
+        () => DecodeBudget(1000, maxAllocBytes: 64).consumeSlots(1 << 60, 16),
+        throwsA(isA<OmniBufAllocationLimitException>()),
       );
     });
   });

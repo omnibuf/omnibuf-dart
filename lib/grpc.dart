@@ -3,6 +3,7 @@ library;
 
 import 'dart:typed_data';
 
+import 'src/errors.dart';
 import 'src/options.dart';
 import 'src/schema.dart';
 
@@ -83,6 +84,12 @@ class OmniBufGrpcCodec<T> {
 
   /// Deserializes OmniBuf wire [data] from `package:grpc` into a new [T].
   T deserialize(List<int> data) {
+    decodeOptions.validatedMaxDepth();
+    if (data.length > decodeOptions.maxMessageBytes) {
+      throw OmniBufAllocationLimitException(
+        'packet size ${data.length} exceeds maxMessageBytes ${decodeOptions.maxMessageBytes}',
+      );
+    }
     final bytes = data is Uint8List ? data : Uint8List.fromList(data);
     return _decode(bytes, options: decodeOptions);
   }

@@ -60,31 +60,50 @@ class Editions2024Child {
           'message encoding depth exceeded limit of ${ob.DecodeOptions.defaultMaxDepth}');
     }
     var n = 32;
-    n += this.note.length;
+    if (this._has_note) {
+      n += this._note.length;
+    }
     return n;
   }
 
-  static ob.SchemaMeta buildSchemaMeta({int maxDepth = 16}) {
-    return _buildSchemaMeta(0, maxDepth);
-  }
-
-  static ob.SchemaMeta _buildSchemaMeta(int depth, int maxDepth) {
+  static ob.SchemaMeta buildSchemaMeta(
+      {int maxDepth = 16, Set<String>? visited}) {
     final fields = <int, String>{
       1: 'id',
       2: 'note',
     };
-    final children = <int, ob.SchemaMeta>{};
-    if (depth + 2 <= maxDepth) {}
     return ob.SchemaMeta(
-        typeName: 'omnibuf.conformance.Editions2024Child',
-        fields: fields,
-        children: children);
+        typeName: 'omnibuf.conformance.Editions2024Child', fields: fields);
+  }
+
+  ob.SchemaMeta buildInstanceSchemaMeta({int maxDepth = 30}) {
+    final meta =
+        ob.SchemaMeta(typeName: 'omnibuf.conformance.Editions2024Child');
+    populateSchemaMeta(meta, maxDepth, Set<Object>.identity());
+    return meta;
+  }
+
+  void populateSchemaMeta(
+      ob.SchemaMeta target, int maxDepth, Set<Object> visiting) {
+    if (!visiting.add(this)) {
+      throw const ob.OmniBufSerializeException(
+          'cyclic message graph detected while building SchemaMeta');
+    }
+    try {
+      if (target.typeName.isEmpty) {
+        target.typeName = 'omnibuf.conformance.Editions2024Child';
+      }
+      target.fields[1] = 'id';
+      target.fields[2] = 'note';
+    } finally {
+      visiting.remove(this);
+    }
   }
 
   Uint8List encode({ob.EncodeOptions options = ob.EncodeOptions.defaults}) {
     final w = ob.OmniBufWriter(estimateBodyBytes());
     if (options.selfDescribing) {
-      buildSchemaMeta().writeField0(w);
+      buildInstanceSchemaMeta().writeField0(w, maxDepth: 30);
     }
     encodeInto(w, options: options);
     return w.toBytes();
@@ -178,8 +197,12 @@ class Editions2024Child {
   }
 
   @override
-  int get hashCode =>
-      Object.hashAll([this._has_id, this._id, this._has_note, this._note]);
+  int get hashCode => Object.hashAll([
+        this._has_id,
+        this._has_id ? this._id : 0,
+        this._has_note,
+        this._has_note ? this._note : 0
+      ]);
 
   @override
   String toString() =>
@@ -187,11 +210,14 @@ class Editions2024Child {
 }
 
 class OpaqueEditions2024Child extends ob.OpaqueMessage {
-  OpaqueEditions2024Child(super.rawBytes);
+  OpaqueEditions2024Child(super.rawBytes, {super.decodeOptions, super.depth});
 
   bool get has_id => hasPatch(1)
       ? (getPatch(1)?.isNotEmpty ?? false)
-      : ob.findLastFieldWithWireType(rawBytes, 1, ob.WireType.sint) != null;
+      : ob.findLastFieldWithWireType(rawBytes, 1, ob.WireType.sint,
+              depth: opaqueDepth,
+              maxDepth: decodeOptions.validatedMaxDepth()) !=
+          null;
   void clear_id() => setPatch(1, null);
   int get id {
     if (hasPatch(1)) {
@@ -205,7 +231,8 @@ class OpaqueEditions2024Child extends ob.OpaqueMessage {
       }
       return r.readSint32();
     }
-    final hit = ob.findLastFieldWithWireType(rawBytes, 1, ob.WireType.sint);
+    final hit = ob.findLastFieldWithWireType(rawBytes, 1, ob.WireType.sint,
+        depth: opaqueDepth, maxDepth: decodeOptions.validatedMaxDepth());
     if (hit == null) return 0;
     final (start, end, _) = hit;
     final r = ob.OmniBufReader(rawBytes, start, end);
@@ -221,9 +248,14 @@ class OpaqueEditions2024Child extends ob.OpaqueMessage {
 
   bool get has_note => hasPatch(2)
       ? (getPatch(2)?.isNotEmpty ?? false)
-      : ob.findLastFieldWithWireType(rawBytes, 2, ob.WireType.string) != null;
+      : ob.findLastFieldWithWireType(rawBytes, 2, ob.WireType.string,
+              depth: opaqueDepth,
+              maxDepth: decodeOptions.validatedMaxDepth()) !=
+          null;
   void clear_note() => setPatch(2, null);
   String get note {
+    final budget = ob.DecodeBudget(decodeOptions.maxCollectionElements,
+        maxAllocBytes: decodeOptions.maxAllocBytes);
     if (hasPatch(2)) {
       final p = getPatch(2);
       if (p == null || p.isEmpty) return '';
@@ -233,13 +265,14 @@ class OpaqueEditions2024Child extends ob.OpaqueMessage {
       if (wt != ob.WireType.string) {
         return '';
       }
-      return r.readString();
+      return r.readString(budget: budget);
     }
-    final hit = ob.findLastFieldWithWireType(rawBytes, 2, ob.WireType.string);
+    final hit = ob.findLastFieldWithWireType(rawBytes, 2, ob.WireType.string,
+        depth: opaqueDepth, maxDepth: decodeOptions.validatedMaxDepth());
     if (hit == null) return '';
     final (start, end, _) = hit;
     final r = ob.OmniBufReader(rawBytes, start, end);
-    return r.readString();
+    return r.readString(budget: budget);
   }
 
   set note(String value) {
@@ -507,8 +540,12 @@ class TestEditions2024 {
           'message encoding depth exceeded limit of ${ob.DecodeOptions.defaultMaxDepth}');
     }
     var n = 32;
-    n += this.explicitString.length;
-    n += this.explicitBytes.length;
+    if (this._has_explicitString) {
+      n += this._explicitString.length;
+    }
+    if (this._has_explicitBytes) {
+      n += this._explicitBytes.length;
+    }
     if (this.child != null) {
       n += this.child!.estimateBodyBytes(depth + 1);
     }
@@ -524,11 +561,8 @@ class TestEditions2024 {
     return n;
   }
 
-  static ob.SchemaMeta buildSchemaMeta({int maxDepth = 16}) {
-    return _buildSchemaMeta(0, maxDepth);
-  }
-
-  static ob.SchemaMeta _buildSchemaMeta(int depth, int maxDepth) {
+  static ob.SchemaMeta buildSchemaMeta(
+      {int maxDepth = 16, Set<String>? visited}) {
     final fields = <int, String>{
       1: 'explicit_int',
       2: 'explicit_bool',
@@ -548,14 +582,25 @@ class TestEditions2024 {
       16: 'choice_flag',
       17: 'choice_child',
     };
+    final seen = visited ?? <String>{};
     final children = <int, ob.SchemaMeta>{};
-    if (depth + 2 <= maxDepth) {
-      children[9] =
-          Editions2024Child.buildSchemaMeta(maxDepth: maxDepth - depth - 2);
-      children[10] =
-          Editions2024Child.buildSchemaMeta(maxDepth: maxDepth - depth - 2);
-      children[17] =
-          Editions2024Child.buildSchemaMeta(maxDepth: maxDepth - depth - 2);
+    if (maxDepth >= 2 && seen.add('omnibuf.conformance.TestEditions2024')) {
+      try {
+        if (!seen.contains('omnibuf.conformance.Editions2024Child')) {
+          children[9] = Editions2024Child.buildSchemaMeta(
+              maxDepth: maxDepth - 2, visited: seen);
+        }
+        if (!seen.contains('omnibuf.conformance.Editions2024Child')) {
+          children[10] = Editions2024Child.buildSchemaMeta(
+              maxDepth: maxDepth - 2, visited: seen);
+        }
+        if (!seen.contains('omnibuf.conformance.Editions2024Child')) {
+          children[17] = Editions2024Child.buildSchemaMeta(
+              maxDepth: maxDepth - 2, visited: seen);
+        }
+      } finally {
+        seen.remove('omnibuf.conformance.TestEditions2024');
+      }
     }
     return ob.SchemaMeta(
         typeName: 'omnibuf.conformance.TestEditions2024',
@@ -563,10 +608,69 @@ class TestEditions2024 {
         children: children);
   }
 
+  ob.SchemaMeta buildInstanceSchemaMeta({int maxDepth = 30}) {
+    final meta =
+        ob.SchemaMeta(typeName: 'omnibuf.conformance.TestEditions2024');
+    populateSchemaMeta(meta, maxDepth, Set<Object>.identity());
+    return meta;
+  }
+
+  void populateSchemaMeta(
+      ob.SchemaMeta target, int maxDepth, Set<Object> visiting) {
+    if (!visiting.add(this)) {
+      throw const ob.OmniBufSerializeException(
+          'cyclic message graph detected while building SchemaMeta');
+    }
+    try {
+      if (target.typeName.isEmpty) {
+        target.typeName = 'omnibuf.conformance.TestEditions2024';
+      }
+      target.fields[1] = 'explicit_int';
+      target.fields[2] = 'explicit_bool';
+      target.fields[3] = 'explicit_string';
+      target.fields[4] = 'explicit_bytes';
+      target.fields[5] = 'explicit_double';
+      target.fields[6] = 'status';
+      target.fields[7] = 'implicit_count';
+      target.fields[8] = 'implicit_flag';
+      target.fields[9] = 'child';
+      target.fields[10] = 'delimited_child';
+      target.fields[11] = 'packed_vals';
+      target.fields[12] = 'expanded_vals';
+      target.fields[13] = 'scores';
+      target.fields[14] = 'choice_int';
+      target.fields[15] = 'choice_text';
+      target.fields[16] = 'choice_flag';
+      target.fields[17] = 'choice_child';
+      if (maxDepth >= 2) {
+        if (this.child != null) {
+          final childTarget = target.children.putIfAbsent(9, ob.SchemaMeta.new);
+          this.child!.populateSchemaMeta(childTarget, maxDepth - 2, visiting);
+        }
+        if (this.delimitedChild != null) {
+          final childTarget =
+              target.children.putIfAbsent(10, ob.SchemaMeta.new);
+          this
+              .delimitedChild!
+              .populateSchemaMeta(childTarget, maxDepth - 2, visiting);
+        }
+        if (this._which_choice == 17 && this._choiceChild != null) {
+          final childTarget =
+              target.children.putIfAbsent(17, ob.SchemaMeta.new);
+          this
+              ._choiceChild!
+              .populateSchemaMeta(childTarget, maxDepth - 2, visiting);
+        }
+      }
+    } finally {
+      visiting.remove(this);
+    }
+  }
+
   Uint8List encode({ob.EncodeOptions options = ob.EncodeOptions.defaults}) {
     final w = ob.OmniBufWriter(estimateBodyBytes());
     if (options.selfDescribing) {
-      buildSchemaMeta().writeField0(w);
+      buildInstanceSchemaMeta().writeField0(w, maxDepth: 30);
     }
     encodeInto(w, options: options);
     return w.toBytes();
@@ -624,6 +728,10 @@ class TestEditions2024 {
       w.patchLen2(slot);
     }
     if (this.packedVals.isNotEmpty) {
+      if (depth + 1 > ob.DecodeOptions.defaultMaxDepth) {
+        throw const ob.OmniBufSerializeException(
+            'message encoding depth exceeded limit of ${ob.DecodeOptions.defaultMaxDepth}');
+      }
       w.writeTag(11, ob.WireType.array);
       final slot = w.reserveLen2();
       w.writeByte(ob.WireType.sint);
@@ -634,6 +742,10 @@ class TestEditions2024 {
       w.patchLen2(slot);
     }
     if (this.expandedVals.isNotEmpty) {
+      if (depth + 1 > ob.DecodeOptions.defaultMaxDepth) {
+        throw const ob.OmniBufSerializeException(
+            'message encoding depth exceeded limit of ${ob.DecodeOptions.defaultMaxDepth}');
+      }
       w.writeTag(12, ob.WireType.array);
       final slot = w.reserveLen2();
       w.writeByte(ob.WireType.sint);
@@ -644,6 +756,10 @@ class TestEditions2024 {
       w.patchLen2(slot);
     }
     if (this.scores.isNotEmpty) {
+      if (depth + 1 > ob.DecodeOptions.defaultMaxDepth) {
+        throw const ob.OmniBufSerializeException(
+            'message encoding depth exceeded limit of ${ob.DecodeOptions.defaultMaxDepth}');
+      }
       w.writeTag(13, ob.WireType.map);
       final slot = w.reserveLen2();
       w.writeByte(ob.WireType.string);
@@ -795,6 +911,7 @@ class TestEditions2024 {
           if (nextDepth > options.maxDepth) {
             throw ob.OmniBufDepthLimitException(options.maxDepth);
           }
+          activeBudget.consumeBytes(ob.DecodeBudget.subMsgOverheadBytes);
           final len = r.readCheckedLength();
           final subEnd = r.pos + len;
           final sub = r.subReader(r.pos, subEnd);
@@ -812,6 +929,7 @@ class TestEditions2024 {
           if (nextDepth > options.maxDepth) {
             throw ob.OmniBufDepthLimitException(options.maxDepth);
           }
+          activeBudget.consumeBytes(ob.DecodeBudget.subMsgOverheadBytes);
           final len = r.readCheckedLength();
           final subEnd = r.pos + len;
           final sub = r.subReader(r.pos, subEnd);
@@ -829,12 +947,15 @@ class TestEditions2024 {
           if (nextDepth > options.maxDepth) {
             throw ob.OmniBufDepthLimitException(options.maxDepth);
           }
+          activeBudget.consumeBytes(ob.DecodeBudget.subMsgOverheadBytes);
           final len = r.readCheckedLength();
           final bodyEnd = r.pos + len;
           final body = r.subReader(r.pos, bodyEnd);
           final (elemWt, count) =
               body.readArrayHeader(maxElements: options.maxCollectionElements);
           activeBudget.consume(count);
+          activeBudget.consumeBytes(ob.DecodeBudget.subMsgOverheadBytes);
+          activeBudget.consumeSlots(count, ob.DecodeBudget.arraySlotBytes);
           if (elemWt != ob.WireType.sint) {
             throw ob.OmniBufTypeMismatchException(
                 'packed_vals WireArray ElementType mismatch: $elemWt');
@@ -857,12 +978,15 @@ class TestEditions2024 {
           if (nextDepth > options.maxDepth) {
             throw ob.OmniBufDepthLimitException(options.maxDepth);
           }
+          activeBudget.consumeBytes(ob.DecodeBudget.subMsgOverheadBytes);
           final len = r.readCheckedLength();
           final bodyEnd = r.pos + len;
           final body = r.subReader(r.pos, bodyEnd);
           final (elemWt, count) =
               body.readArrayHeader(maxElements: options.maxCollectionElements);
           activeBudget.consume(count);
+          activeBudget.consumeBytes(ob.DecodeBudget.subMsgOverheadBytes);
+          activeBudget.consumeSlots(count, ob.DecodeBudget.arraySlotBytes);
           if (elemWt != ob.WireType.sint) {
             throw ob.OmniBufTypeMismatchException(
                 'expanded_vals WireArray ElementType mismatch: $elemWt');
@@ -885,12 +1009,15 @@ class TestEditions2024 {
           if (nextDepth > options.maxDepth) {
             throw ob.OmniBufDepthLimitException(options.maxDepth);
           }
+          activeBudget.consumeBytes(ob.DecodeBudget.subMsgOverheadBytes);
           final len = r.readCheckedLength();
           final bodyEnd = r.pos + len;
           final body = r.subReader(r.pos, bodyEnd);
           final (kWt, vWt, count) =
               body.readMapHeader(maxElements: options.maxCollectionElements);
           activeBudget.consume(count);
+          activeBudget.consumeBytes(ob.DecodeBudget.subMsgOverheadBytes);
+          activeBudget.consumeSlots(count, ob.DecodeBudget.mapEntrySlotBytes);
           if (kWt != ob.WireType.string || vWt != ob.WireType.sint) {
             throw ob.OmniBufTypeMismatchException(
                 'scores WireMap header mismatch: <$kWt, $vWt>');
@@ -938,6 +1065,7 @@ class TestEditions2024 {
           if (nextDepth > options.maxDepth) {
             throw ob.OmniBufDepthLimitException(options.maxDepth);
           }
+          activeBudget.consumeBytes(ob.DecodeBudget.subMsgOverheadBytes);
           final len = r.readCheckedLength();
           final subEnd = r.pos + len;
           final sub = r.subReader(r.pos, subEnd);
@@ -975,7 +1103,7 @@ class TestEditions2024 {
             ob.bytesEquals(this._explicitBytes, other._explicitBytes)) &&
         this._has_explicitDouble == other._has_explicitDouble &&
         (!this._has_explicitDouble ||
-            this._explicitDouble == other._explicitDouble) &&
+            ob.floatEquals(this._explicitDouble, other._explicitDouble)) &&
         this._has_status == other._has_status &&
         (!this._has_status || this._status == other._status) &&
         this.implicitCount == other.implicitCount &&
@@ -985,27 +1113,27 @@ class TestEditions2024 {
         ob.listEquals(this.packedVals, other.packedVals) &&
         ob.listEquals(this.expandedVals, other.expandedVals) &&
         ob.mapEquals(this.scores, other.scores) &&
-        this._choiceInt == other._choiceInt &&
-        this._choiceText == other._choiceText &&
-        this._choiceFlag == other._choiceFlag &&
-        this._choiceChild == other._choiceChild;
+        (this._which_choice != 14 || this._choiceInt == other._choiceInt) &&
+        (this._which_choice != 15 || this._choiceText == other._choiceText) &&
+        (this._which_choice != 16 || this._choiceFlag == other._choiceFlag) &&
+        (this._which_choice != 17 || this._choiceChild == other._choiceChild);
   }
 
   @override
   int get hashCode => Object.hashAll([
         this._which_choice,
         this._has_explicitInt,
-        this._explicitInt,
+        this._has_explicitInt ? this._explicitInt : 0,
         this._has_explicitBool,
-        this._explicitBool,
+        this._has_explicitBool ? this._explicitBool : 0,
         this._has_explicitString,
-        this._explicitString,
+        this._has_explicitString ? this._explicitString : 0,
         this._has_explicitBytes,
-        ob.bytesHash(this._explicitBytes),
+        this._has_explicitBytes ? ob.bytesHash(this._explicitBytes) : 0,
         this._has_explicitDouble,
-        this._explicitDouble,
+        this._has_explicitDouble ? ob.floatHash(this._explicitDouble) : 0,
         this._has_status,
-        this._status,
+        this._has_status ? this._status : 0,
         this.implicitCount,
         this.implicitFlag,
         this.child,
@@ -1013,10 +1141,10 @@ class TestEditions2024 {
         ob.listHash(this.packedVals),
         ob.listHash(this.expandedVals),
         ob.mapHash(this.scores),
-        this._choiceInt,
-        this._choiceText,
-        this._choiceFlag,
-        this._choiceChild
+        this._which_choice == 14 ? this._choiceInt : 0,
+        this._which_choice == 15 ? this._choiceText : 0,
+        this._which_choice == 16 ? this._choiceFlag : 0,
+        this._which_choice == 17 ? this._choiceChild : 0
       ]);
 
   @override
@@ -1025,7 +1153,7 @@ class TestEditions2024 {
 }
 
 class OpaqueTestEditions2024 extends ob.OpaqueMessage {
-  OpaqueTestEditions2024(super.rawBytes);
+  OpaqueTestEditions2024(super.rawBytes, {super.decodeOptions, super.depth});
 
   static const Map<int, int> _oneof_choice = <int, int>{
     14: ob.WireType.sint,
@@ -1044,7 +1172,8 @@ class OpaqueTestEditions2024 extends ob.OpaqueMessage {
       }
     }
     if (anyPatch) return 0;
-    return ob.findLastOneofField(rawBytes, _oneof_choice);
+    return ob.findLastOneofField(rawBytes, _oneof_choice,
+        depth: opaqueDepth, maxDepth: decodeOptions.validatedMaxDepth());
   }
 
   void clear_choice() {
@@ -1056,7 +1185,10 @@ class OpaqueTestEditions2024 extends ob.OpaqueMessage {
 
   bool get has_explicitInt => hasPatch(1)
       ? (getPatch(1)?.isNotEmpty ?? false)
-      : ob.findLastFieldWithWireType(rawBytes, 1, ob.WireType.sint) != null;
+      : ob.findLastFieldWithWireType(rawBytes, 1, ob.WireType.sint,
+              depth: opaqueDepth,
+              maxDepth: decodeOptions.validatedMaxDepth()) !=
+          null;
   void clear_explicitInt() => setPatch(1, null);
   int get explicitInt {
     if (hasPatch(1)) {
@@ -1070,7 +1202,8 @@ class OpaqueTestEditions2024 extends ob.OpaqueMessage {
       }
       return r.readSint32();
     }
-    final hit = ob.findLastFieldWithWireType(rawBytes, 1, ob.WireType.sint);
+    final hit = ob.findLastFieldWithWireType(rawBytes, 1, ob.WireType.sint,
+        depth: opaqueDepth, maxDepth: decodeOptions.validatedMaxDepth());
     if (hit == null) return 0;
     final (start, end, _) = hit;
     final r = ob.OmniBufReader(rawBytes, start, end);
@@ -1086,7 +1219,10 @@ class OpaqueTestEditions2024 extends ob.OpaqueMessage {
 
   bool get has_explicitBool => hasPatch(2)
       ? (getPatch(2)?.isNotEmpty ?? false)
-      : ob.findLastBoolField(rawBytes, 2) != null;
+      : ob.findLastBoolField(rawBytes, 2,
+              depth: opaqueDepth,
+              maxDepth: decodeOptions.validatedMaxDepth()) !=
+          null;
   void clear_explicitBool() => setPatch(2, null);
   bool get explicitBool {
     if (hasPatch(2)) {
@@ -1095,9 +1231,13 @@ class OpaqueTestEditions2024 extends ob.OpaqueMessage {
       final r = ob.OmniBufReader(p);
       final tag = r.readTag();
       final wt = tag & 0x0F;
-      return wt == ob.WireType.boolTrue;
+      if (wt == ob.WireType.boolTrue) return true;
+      if (wt == ob.WireType.boolFalse) return false;
+      return false;
     }
-    final wt = ob.findLastBoolField(rawBytes, 2);
+    final wt = ob.findLastBoolField(rawBytes, 2,
+        depth: opaqueDepth, maxDepth: decodeOptions.validatedMaxDepth());
+    if (wt == null) return false;
     return wt == ob.WireType.boolTrue;
   }
 
@@ -1109,9 +1249,14 @@ class OpaqueTestEditions2024 extends ob.OpaqueMessage {
 
   bool get has_explicitString => hasPatch(3)
       ? (getPatch(3)?.isNotEmpty ?? false)
-      : ob.findLastFieldWithWireType(rawBytes, 3, ob.WireType.string) != null;
+      : ob.findLastFieldWithWireType(rawBytes, 3, ob.WireType.string,
+              depth: opaqueDepth,
+              maxDepth: decodeOptions.validatedMaxDepth()) !=
+          null;
   void clear_explicitString() => setPatch(3, null);
   String get explicitString {
+    final budget = ob.DecodeBudget(decodeOptions.maxCollectionElements,
+        maxAllocBytes: decodeOptions.maxAllocBytes);
     if (hasPatch(3)) {
       final p = getPatch(3);
       if (p == null || p.isEmpty) return '';
@@ -1121,13 +1266,14 @@ class OpaqueTestEditions2024 extends ob.OpaqueMessage {
       if (wt != ob.WireType.string) {
         return '';
       }
-      return r.readString();
+      return r.readString(budget: budget);
     }
-    final hit = ob.findLastFieldWithWireType(rawBytes, 3, ob.WireType.string);
+    final hit = ob.findLastFieldWithWireType(rawBytes, 3, ob.WireType.string,
+        depth: opaqueDepth, maxDepth: decodeOptions.validatedMaxDepth());
     if (hit == null) return '';
     final (start, end, _) = hit;
     final r = ob.OmniBufReader(rawBytes, start, end);
-    return r.readString();
+    return r.readString(budget: budget);
   }
 
   set explicitString(String value) {
@@ -1139,9 +1285,14 @@ class OpaqueTestEditions2024 extends ob.OpaqueMessage {
 
   bool get has_explicitBytes => hasPatch(4)
       ? (getPatch(4)?.isNotEmpty ?? false)
-      : ob.findLastFieldWithWireType(rawBytes, 4, ob.WireType.bytes) != null;
+      : ob.findLastFieldWithWireType(rawBytes, 4, ob.WireType.bytes,
+              depth: opaqueDepth,
+              maxDepth: decodeOptions.validatedMaxDepth()) !=
+          null;
   void clear_explicitBytes() => setPatch(4, null);
   Uint8List get explicitBytes {
+    final budget = ob.DecodeBudget(decodeOptions.maxCollectionElements,
+        maxAllocBytes: decodeOptions.maxAllocBytes);
     if (hasPatch(4)) {
       final p = getPatch(4);
       if (p == null || p.isEmpty) return Uint8List(0);
@@ -1151,13 +1302,14 @@ class OpaqueTestEditions2024 extends ob.OpaqueMessage {
       if (wt != ob.WireType.bytes) {
         return Uint8List(0);
       }
-      return r.readBytes();
+      return r.readBytes(budget: budget);
     }
-    final hit = ob.findLastFieldWithWireType(rawBytes, 4, ob.WireType.bytes);
+    final hit = ob.findLastFieldWithWireType(rawBytes, 4, ob.WireType.bytes,
+        depth: opaqueDepth, maxDepth: decodeOptions.validatedMaxDepth());
     if (hit == null) return Uint8List(0);
     final (start, end, _) = hit;
     final r = ob.OmniBufReader(rawBytes, start, end);
-    return r.readBytes();
+    return r.readBytes(budget: budget);
   }
 
   set explicitBytes(Uint8List value) {
@@ -1169,7 +1321,10 @@ class OpaqueTestEditions2024 extends ob.OpaqueMessage {
 
   bool get has_explicitDouble => hasPatch(5)
       ? (getPatch(5)?.isNotEmpty ?? false)
-      : ob.findLastFieldWithWireType(rawBytes, 5, ob.WireType.float64) != null;
+      : ob.findLastFieldWithWireType(rawBytes, 5, ob.WireType.float64,
+              depth: opaqueDepth,
+              maxDepth: decodeOptions.validatedMaxDepth()) !=
+          null;
   void clear_explicitDouble() => setPatch(5, null);
   double get explicitDouble {
     if (hasPatch(5)) {
@@ -1183,7 +1338,8 @@ class OpaqueTestEditions2024 extends ob.OpaqueMessage {
       }
       return r.readFloat64();
     }
-    final hit = ob.findLastFieldWithWireType(rawBytes, 5, ob.WireType.float64);
+    final hit = ob.findLastFieldWithWireType(rawBytes, 5, ob.WireType.float64,
+        depth: opaqueDepth, maxDepth: decodeOptions.validatedMaxDepth());
     if (hit == null) return 0.0;
     final (start, end, _) = hit;
     final r = ob.OmniBufReader(rawBytes, start, end);
@@ -1199,7 +1355,10 @@ class OpaqueTestEditions2024 extends ob.OpaqueMessage {
 
   bool get has_status => hasPatch(6)
       ? (getPatch(6)?.isNotEmpty ?? false)
-      : ob.findLastFieldWithWireType(rawBytes, 6, ob.WireType.sint) != null;
+      : ob.findLastFieldWithWireType(rawBytes, 6, ob.WireType.sint,
+              depth: opaqueDepth,
+              maxDepth: decodeOptions.validatedMaxDepth()) !=
+          null;
   void clear_status() => setPatch(6, null);
   int get status {
     if (hasPatch(6)) {
@@ -1213,7 +1372,8 @@ class OpaqueTestEditions2024 extends ob.OpaqueMessage {
       }
       return r.readSint32();
     }
-    final hit = ob.findLastFieldWithWireType(rawBytes, 6, ob.WireType.sint);
+    final hit = ob.findLastFieldWithWireType(rawBytes, 6, ob.WireType.sint,
+        depth: opaqueDepth, maxDepth: decodeOptions.validatedMaxDepth());
     if (hit == null) return 0;
     final (start, end, _) = hit;
     final r = ob.OmniBufReader(rawBytes, start, end);
@@ -1239,7 +1399,8 @@ class OpaqueTestEditions2024 extends ob.OpaqueMessage {
       }
       return r.readSint32();
     }
-    final hit = ob.findLastFieldWithWireType(rawBytes, 7, ob.WireType.sint);
+    final hit = ob.findLastFieldWithWireType(rawBytes, 7, ob.WireType.sint,
+        depth: opaqueDepth, maxDepth: decodeOptions.validatedMaxDepth());
     if (hit == null) return 0;
     final (start, end, _) = hit;
     final r = ob.OmniBufReader(rawBytes, start, end);
@@ -1264,9 +1425,13 @@ class OpaqueTestEditions2024 extends ob.OpaqueMessage {
       final r = ob.OmniBufReader(p);
       final tag = r.readTag();
       final wt = tag & 0x0F;
-      return wt == ob.WireType.boolTrue;
+      if (wt == ob.WireType.boolTrue) return true;
+      if (wt == ob.WireType.boolFalse) return false;
+      return false;
     }
-    final wt = ob.findLastBoolField(rawBytes, 8);
+    final wt = ob.findLastBoolField(rawBytes, 8,
+        depth: opaqueDepth, maxDepth: decodeOptions.validatedMaxDepth());
+    if (wt == null) return false;
     return wt == ob.WireType.boolTrue;
   }
 
@@ -1281,6 +1446,12 @@ class OpaqueTestEditions2024 extends ob.OpaqueMessage {
   }
 
   OpaqueEditions2024Child? get childOpaque {
+    final opts = decodeOptions;
+    final maxDepth = opts.validatedMaxDepth();
+    final nextDepth = opaqueDepth + 1;
+    if (nextDepth > maxDepth) {
+      throw ob.OmniBufDepthLimitException(maxDepth);
+    }
     if (hasPatch(9)) {
       final p = getPatch(9);
       if (p == null || p.isEmpty) return null;
@@ -1288,17 +1459,25 @@ class OpaqueTestEditions2024 extends ob.OpaqueMessage {
       r.readTag();
       final len = r.readCheckedLength();
       return OpaqueEditions2024Child(
-          Uint8List.sublistView(p, r.pos, r.pos + len));
+          Uint8List.sublistView(p, r.pos, r.pos + len),
+          decodeOptions: opts,
+          depth: nextDepth);
     }
-    final occs = ob.findAllFields(rawBytes, 9);
+    final occs =
+        ob.findAllFields(rawBytes, 9, depth: opaqueDepth, maxDepth: maxDepth);
     if (occs.isEmpty) return null;
+    final budget = ob.DecodeBudget(opts.maxCollectionElements,
+        maxAllocBytes: opts.maxAllocBytes);
     if (occs.length == 1) {
       final (start, end, wt) = occs[0];
       if (wt != ob.WireType.subMsg) return null;
+      budget.consumeBytes(ob.DecodeBudget.subMsgOverheadBytes);
       final r = ob.OmniBufReader(rawBytes, start, end);
       final len = r.readCheckedLength();
       return OpaqueEditions2024Child(
-          Uint8List.sublistView(rawBytes, r.pos, r.pos + len));
+          Uint8List.sublistView(rawBytes, r.pos, r.pos + len),
+          decodeOptions: opts,
+          depth: nextDepth);
     }
     final w = ob.OmniBufWriter(64);
     var found = false;
@@ -1306,17 +1485,39 @@ class OpaqueTestEditions2024 extends ob.OpaqueMessage {
       final (start, end, wt) = occs[i];
       if (wt != ob.WireType.subMsg) continue;
       found = true;
+      budget.consumeBytes(ob.DecodeBudget.subMsgOverheadBytes);
       final r = ob.OmniBufReader(rawBytes, start, end);
       final len = r.readCheckedLength();
+      final seg = Uint8List.sublistView(rawBytes, r.pos, r.pos + len);
+      ob.validatePacketAtDepth(seg,
+          depth: nextDepth,
+          maxDepth: maxDepth,
+          validateStrings: true,
+          budget: budget);
+      budget.consumeBytes(len);
       w.writeRawSlice(rawBytes, r.pos, r.pos + len);
     }
-    return found ? OpaqueEditions2024Child(w.toBytes()) : null;
+    return found
+        ? OpaqueEditions2024Child(w.toBytes(),
+            decodeOptions: opts, depth: nextDepth)
+        : null;
   }
 
   Editions2024Child? get child {
     final op = childOpaque;
     if (op == null) return null;
-    return Editions2024Child.decode(op.rawBytes);
+    final opts = decodeOptions;
+    opts.validatedMaxDepth();
+    if (op.rawBytes.length > opts.maxMessageBytes) {
+      throw ob.OmniBufAllocationLimitException(
+          'packet size ${op.rawBytes.length} exceeds maxMessageBytes ${opts.maxMessageBytes}');
+    }
+    final budget = ob.DecodeBudget(opts.maxCollectionElements,
+        maxAllocBytes: opts.maxAllocBytes);
+    budget.consumeBytes(ob.DecodeBudget.subMsgOverheadBytes);
+    final msg = Editions2024Child();
+    msg.decodeBody(ob.OmniBufReader(op.rawBytes), op.opaqueDepth, opts, budget);
+    return msg;
   }
 
   set child(Editions2024Child? value) {
@@ -1324,11 +1525,11 @@ class OpaqueTestEditions2024 extends ob.OpaqueMessage {
       setPatch(9, null);
       return;
     }
-    final est = value.estimateBodyBytes(1);
+    final est = value.estimateBodyBytes(opaqueDepth + 1);
     final w = ob.OmniBufWriter(est + 8);
     w.writeTag(9, ob.WireType.subMsg);
     final slot = w.reserveLenAuto(est);
-    value.encodeInto(w, depth: 1);
+    value.encodeInto(w, depth: opaqueDepth + 1);
     w.patchLenAuto(slot);
     setPatch(9, w.toBytes());
   }
@@ -1343,6 +1544,12 @@ class OpaqueTestEditions2024 extends ob.OpaqueMessage {
   }
 
   OpaqueEditions2024Child? get delimitedChildOpaque {
+    final opts = decodeOptions;
+    final maxDepth = opts.validatedMaxDepth();
+    final nextDepth = opaqueDepth + 1;
+    if (nextDepth > maxDepth) {
+      throw ob.OmniBufDepthLimitException(maxDepth);
+    }
     if (hasPatch(10)) {
       final p = getPatch(10);
       if (p == null || p.isEmpty) return null;
@@ -1350,17 +1557,25 @@ class OpaqueTestEditions2024 extends ob.OpaqueMessage {
       r.readTag();
       final len = r.readCheckedLength();
       return OpaqueEditions2024Child(
-          Uint8List.sublistView(p, r.pos, r.pos + len));
+          Uint8List.sublistView(p, r.pos, r.pos + len),
+          decodeOptions: opts,
+          depth: nextDepth);
     }
-    final occs = ob.findAllFields(rawBytes, 10);
+    final occs =
+        ob.findAllFields(rawBytes, 10, depth: opaqueDepth, maxDepth: maxDepth);
     if (occs.isEmpty) return null;
+    final budget = ob.DecodeBudget(opts.maxCollectionElements,
+        maxAllocBytes: opts.maxAllocBytes);
     if (occs.length == 1) {
       final (start, end, wt) = occs[0];
       if (wt != ob.WireType.subMsg) return null;
+      budget.consumeBytes(ob.DecodeBudget.subMsgOverheadBytes);
       final r = ob.OmniBufReader(rawBytes, start, end);
       final len = r.readCheckedLength();
       return OpaqueEditions2024Child(
-          Uint8List.sublistView(rawBytes, r.pos, r.pos + len));
+          Uint8List.sublistView(rawBytes, r.pos, r.pos + len),
+          decodeOptions: opts,
+          depth: nextDepth);
     }
     final w = ob.OmniBufWriter(64);
     var found = false;
@@ -1368,17 +1583,39 @@ class OpaqueTestEditions2024 extends ob.OpaqueMessage {
       final (start, end, wt) = occs[i];
       if (wt != ob.WireType.subMsg) continue;
       found = true;
+      budget.consumeBytes(ob.DecodeBudget.subMsgOverheadBytes);
       final r = ob.OmniBufReader(rawBytes, start, end);
       final len = r.readCheckedLength();
+      final seg = Uint8List.sublistView(rawBytes, r.pos, r.pos + len);
+      ob.validatePacketAtDepth(seg,
+          depth: nextDepth,
+          maxDepth: maxDepth,
+          validateStrings: true,
+          budget: budget);
+      budget.consumeBytes(len);
       w.writeRawSlice(rawBytes, r.pos, r.pos + len);
     }
-    return found ? OpaqueEditions2024Child(w.toBytes()) : null;
+    return found
+        ? OpaqueEditions2024Child(w.toBytes(),
+            decodeOptions: opts, depth: nextDepth)
+        : null;
   }
 
   Editions2024Child? get delimitedChild {
     final op = delimitedChildOpaque;
     if (op == null) return null;
-    return Editions2024Child.decode(op.rawBytes);
+    final opts = decodeOptions;
+    opts.validatedMaxDepth();
+    if (op.rawBytes.length > opts.maxMessageBytes) {
+      throw ob.OmniBufAllocationLimitException(
+          'packet size ${op.rawBytes.length} exceeds maxMessageBytes ${opts.maxMessageBytes}');
+    }
+    final budget = ob.DecodeBudget(opts.maxCollectionElements,
+        maxAllocBytes: opts.maxAllocBytes);
+    budget.consumeBytes(ob.DecodeBudget.subMsgOverheadBytes);
+    final msg = Editions2024Child();
+    msg.decodeBody(ob.OmniBufReader(op.rawBytes), op.opaqueDepth, opts, budget);
+    return msg;
   }
 
   set delimitedChild(Editions2024Child? value) {
@@ -1386,11 +1623,11 @@ class OpaqueTestEditions2024 extends ob.OpaqueMessage {
       setPatch(10, null);
       return;
     }
-    final est = value.estimateBodyBytes(1);
+    final est = value.estimateBodyBytes(opaqueDepth + 1);
     final w = ob.OmniBufWriter(est + 8);
     w.writeTag(10, ob.WireType.subMsg);
     final slot = w.reserveLenAuto(est);
-    value.encodeInto(w, depth: 1);
+    value.encodeInto(w, depth: opaqueDepth + 1);
     w.patchLenAuto(slot);
     setPatch(10, w.toBytes());
   }
@@ -1405,15 +1642,26 @@ class OpaqueTestEditions2024 extends ob.OpaqueMessage {
   }
 
   List<int> get packedVals {
+    final opts = decodeOptions;
+    final maxDepth = opts.validatedMaxDepth();
+    final colDepth = opaqueDepth + 1;
+    if (colDepth > maxDepth) {
+      throw ob.OmniBufDepthLimitException(maxDepth);
+    }
     final out = <int>[];
     if (hasPatch(11)) {
       final p = getPatch(11);
       if (p == null || p.isEmpty) return out;
-      return TestEditions2024.decode(p).packedVals;
+      final tmp = TestEditions2024();
+      final patchBudget = ob.DecodeBudget(opts.maxCollectionElements,
+          maxAllocBytes: opts.maxAllocBytes);
+      tmp.decodeBody(ob.OmniBufReader(p), opaqueDepth, opts, patchBudget);
+      return tmp.packedVals;
     }
-    final budget =
-        ob.DecodeBudget(ob.DecodeOptions.defaultMaxCollectionElements);
-    final occs = ob.findAllFields(rawBytes, 11);
+    final budget = ob.DecodeBudget(opts.maxCollectionElements,
+        maxAllocBytes: opts.maxAllocBytes);
+    final occs =
+        ob.findAllFields(rawBytes, 11, depth: opaqueDepth, maxDepth: maxDepth);
     for (var i = 0; i < occs.length; i++) {
       final (start, end, wt) = occs[i];
       if (wt != ob.WireType.array) continue;
@@ -1421,8 +1669,11 @@ class OpaqueTestEditions2024 extends ob.OpaqueMessage {
       final len = r.readCheckedLength();
       final bodyEnd = r.pos + len;
       final body = r.subReader(r.pos, bodyEnd);
-      final (elemWt, count) = body.readArrayHeader();
+      final (elemWt, count) =
+          body.readArrayHeader(maxElements: opts.maxCollectionElements);
       budget.consume(count);
+      budget.consumeBytes(ob.DecodeBudget.subMsgOverheadBytes);
+      budget.consumeSlots(count, ob.DecodeBudget.arraySlotBytes);
       if (elemWt != ob.WireType.sint) {
         throw ob.OmniBufTypeMismatchException(
             'packed_vals WireArray ElementType mismatch');
@@ -1442,6 +1693,10 @@ class OpaqueTestEditions2024 extends ob.OpaqueMessage {
       setPatch(11, null);
       return;
     }
+    if (opaqueDepth + 1 > ob.DecodeOptions.defaultMaxDepth) {
+      throw const ob.OmniBufSerializeException(
+          'message encoding depth exceeded limit of ${ob.DecodeOptions.defaultMaxDepth}');
+    }
     final w = ob.OmniBufWriter(64);
     w.writeTag(11, ob.WireType.array);
     final slot = w.reserveLen2();
@@ -1455,15 +1710,26 @@ class OpaqueTestEditions2024 extends ob.OpaqueMessage {
   }
 
   List<int> get expandedVals {
+    final opts = decodeOptions;
+    final maxDepth = opts.validatedMaxDepth();
+    final colDepth = opaqueDepth + 1;
+    if (colDepth > maxDepth) {
+      throw ob.OmniBufDepthLimitException(maxDepth);
+    }
     final out = <int>[];
     if (hasPatch(12)) {
       final p = getPatch(12);
       if (p == null || p.isEmpty) return out;
-      return TestEditions2024.decode(p).expandedVals;
+      final tmp = TestEditions2024();
+      final patchBudget = ob.DecodeBudget(opts.maxCollectionElements,
+          maxAllocBytes: opts.maxAllocBytes);
+      tmp.decodeBody(ob.OmniBufReader(p), opaqueDepth, opts, patchBudget);
+      return tmp.expandedVals;
     }
-    final budget =
-        ob.DecodeBudget(ob.DecodeOptions.defaultMaxCollectionElements);
-    final occs = ob.findAllFields(rawBytes, 12);
+    final budget = ob.DecodeBudget(opts.maxCollectionElements,
+        maxAllocBytes: opts.maxAllocBytes);
+    final occs =
+        ob.findAllFields(rawBytes, 12, depth: opaqueDepth, maxDepth: maxDepth);
     for (var i = 0; i < occs.length; i++) {
       final (start, end, wt) = occs[i];
       if (wt != ob.WireType.array) continue;
@@ -1471,8 +1737,11 @@ class OpaqueTestEditions2024 extends ob.OpaqueMessage {
       final len = r.readCheckedLength();
       final bodyEnd = r.pos + len;
       final body = r.subReader(r.pos, bodyEnd);
-      final (elemWt, count) = body.readArrayHeader();
+      final (elemWt, count) =
+          body.readArrayHeader(maxElements: opts.maxCollectionElements);
       budget.consume(count);
+      budget.consumeBytes(ob.DecodeBudget.subMsgOverheadBytes);
+      budget.consumeSlots(count, ob.DecodeBudget.arraySlotBytes);
       if (elemWt != ob.WireType.sint) {
         throw ob.OmniBufTypeMismatchException(
             'expanded_vals WireArray ElementType mismatch');
@@ -1492,6 +1761,10 @@ class OpaqueTestEditions2024 extends ob.OpaqueMessage {
       setPatch(12, null);
       return;
     }
+    if (opaqueDepth + 1 > ob.DecodeOptions.defaultMaxDepth) {
+      throw const ob.OmniBufSerializeException(
+          'message encoding depth exceeded limit of ${ob.DecodeOptions.defaultMaxDepth}');
+    }
     final w = ob.OmniBufWriter(64);
     w.writeTag(12, ob.WireType.array);
     final slot = w.reserveLen2();
@@ -1505,16 +1778,26 @@ class OpaqueTestEditions2024 extends ob.OpaqueMessage {
   }
 
   Map<String, int> get scores {
+    final opts = decodeOptions;
+    final maxDepth = opts.validatedMaxDepth();
+    final colDepth = opaqueDepth + 1;
+    if (colDepth > maxDepth) {
+      throw ob.OmniBufDepthLimitException(maxDepth);
+    }
     final out = <String, int>{};
     if (hasPatch(13)) {
       final p = getPatch(13);
       if (p == null || p.isEmpty) return out;
-      final tmp = TestEditions2024.decode(p);
+      final tmp = TestEditions2024();
+      final patchBudget = ob.DecodeBudget(opts.maxCollectionElements,
+          maxAllocBytes: opts.maxAllocBytes);
+      tmp.decodeBody(ob.OmniBufReader(p), opaqueDepth, opts, patchBudget);
       return tmp.scores;
     }
-    final budget =
-        ob.DecodeBudget(ob.DecodeOptions.defaultMaxCollectionElements);
-    final occs = ob.findAllFields(rawBytes, 13);
+    final budget = ob.DecodeBudget(opts.maxCollectionElements,
+        maxAllocBytes: opts.maxAllocBytes);
+    final occs =
+        ob.findAllFields(rawBytes, 13, depth: opaqueDepth, maxDepth: maxDepth);
     for (var i = 0; i < occs.length; i++) {
       final (start, end, wt) = occs[i];
       if (wt != ob.WireType.map) continue;
@@ -1522,13 +1805,16 @@ class OpaqueTestEditions2024 extends ob.OpaqueMessage {
       final len = r.readCheckedLength();
       final bodyEnd = r.pos + len;
       final body = r.subReader(r.pos, bodyEnd);
-      final (kWt, vWt, count) = body.readMapHeader();
+      final (kWt, vWt, count) =
+          body.readMapHeader(maxElements: opts.maxCollectionElements);
       budget.consume(count);
+      budget.consumeBytes(ob.DecodeBudget.subMsgOverheadBytes);
+      budget.consumeSlots(count, ob.DecodeBudget.mapEntrySlotBytes);
       if (kWt != ob.WireType.string || vWt != ob.WireType.sint) {
         throw ob.OmniBufTypeMismatchException('scores WireMap header mismatch');
       }
       for (var j = 0; j < count; j++) {
-        final k = body.readString();
+        final k = body.readString(budget: budget);
         out[k] = body.readSint32();
       }
       if (body.pos != bodyEnd) {
@@ -1542,6 +1828,10 @@ class OpaqueTestEditions2024 extends ob.OpaqueMessage {
     if (value.isEmpty) {
       setPatch(13, null);
       return;
+    }
+    if (opaqueDepth + 1 > ob.DecodeOptions.defaultMaxDepth) {
+      throw const ob.OmniBufSerializeException(
+          'message encoding depth exceeded limit of ${ob.DecodeOptions.defaultMaxDepth}');
     }
     final w = ob.OmniBufWriter(64);
     w.writeTag(13, ob.WireType.map);
@@ -1583,7 +1873,8 @@ class OpaqueTestEditions2024 extends ob.OpaqueMessage {
     if (which_choice != 14) {
       return 0;
     }
-    final hit = ob.findLastFieldWithWireType(rawBytes, 14, ob.WireType.sint);
+    final hit = ob.findLastFieldWithWireType(rawBytes, 14, ob.WireType.sint,
+        depth: opaqueDepth, maxDepth: decodeOptions.validatedMaxDepth());
     if (hit == null) return 0;
     final (start, end, _) = hit;
     final r = ob.OmniBufReader(rawBytes, start, end);
@@ -1606,6 +1897,8 @@ class OpaqueTestEditions2024 extends ob.OpaqueMessage {
   }
 
   String get choiceText {
+    final budget = ob.DecodeBudget(decodeOptions.maxCollectionElements,
+        maxAllocBytes: decodeOptions.maxAllocBytes);
     if (hasPatch(15)) {
       final p = getPatch(15);
       if (p == null || p.isEmpty) return '';
@@ -1615,16 +1908,17 @@ class OpaqueTestEditions2024 extends ob.OpaqueMessage {
       if (wt != ob.WireType.string) {
         return '';
       }
-      return r.readString();
+      return r.readString(budget: budget);
     }
     if (which_choice != 15) {
       return '';
     }
-    final hit = ob.findLastFieldWithWireType(rawBytes, 15, ob.WireType.string);
+    final hit = ob.findLastFieldWithWireType(rawBytes, 15, ob.WireType.string,
+        depth: opaqueDepth, maxDepth: decodeOptions.validatedMaxDepth());
     if (hit == null) return '';
     final (start, end, _) = hit;
     final r = ob.OmniBufReader(rawBytes, start, end);
-    return r.readString();
+    return r.readString(budget: budget);
   }
 
   set choiceText(String value) {
@@ -1649,12 +1943,16 @@ class OpaqueTestEditions2024 extends ob.OpaqueMessage {
       final r = ob.OmniBufReader(p);
       final tag = r.readTag();
       final wt = tag & 0x0F;
-      return wt == ob.WireType.boolTrue;
+      if (wt == ob.WireType.boolTrue) return true;
+      if (wt == ob.WireType.boolFalse) return false;
+      return false;
     }
     if (which_choice != 16) {
       return false;
     }
-    final wt = ob.findLastBoolField(rawBytes, 16);
+    final wt = ob.findLastBoolField(rawBytes, 16,
+        depth: opaqueDepth, maxDepth: decodeOptions.validatedMaxDepth());
+    if (wt == null) return false;
     return wt == ob.WireType.boolTrue;
   }
 
@@ -1673,6 +1971,12 @@ class OpaqueTestEditions2024 extends ob.OpaqueMessage {
   }
 
   OpaqueEditions2024Child? get choiceChildOpaque {
+    final opts = decodeOptions;
+    final maxDepth = opts.validatedMaxDepth();
+    final nextDepth = opaqueDepth + 1;
+    if (nextDepth > maxDepth) {
+      throw ob.OmniBufDepthLimitException(maxDepth);
+    }
     if (hasPatch(17)) {
       final p = getPatch(17);
       if (p == null || p.isEmpty) return null;
@@ -1680,34 +1984,62 @@ class OpaqueTestEditions2024 extends ob.OpaqueMessage {
       r.readTag();
       final len = r.readCheckedLength();
       return OpaqueEditions2024Child(
-          Uint8List.sublistView(p, r.pos, r.pos + len));
+          Uint8List.sublistView(p, r.pos, r.pos + len),
+          decodeOptions: opts,
+          depth: nextDepth);
     }
     if (which_choice != 17) {
       return null;
     }
-    final occs = ob.findActiveOneofSubMsgFields(rawBytes, 17, _oneof_choice);
+    final occs = ob.findActiveOneofSubMsgFields(rawBytes, 17, _oneof_choice,
+        depth: opaqueDepth, maxDepth: maxDepth);
     if (occs.isEmpty) return null;
+    final budget = ob.DecodeBudget(opts.maxCollectionElements,
+        maxAllocBytes: opts.maxAllocBytes);
     if (occs.length == 1) {
+      budget.consumeBytes(ob.DecodeBudget.subMsgOverheadBytes);
       final (start, end) = occs[0];
       final r = ob.OmniBufReader(rawBytes, start, end);
       final len = r.readCheckedLength();
       return OpaqueEditions2024Child(
-          Uint8List.sublistView(rawBytes, r.pos, r.pos + len));
+          Uint8List.sublistView(rawBytes, r.pos, r.pos + len),
+          decodeOptions: opts,
+          depth: nextDepth);
     }
     final w = ob.OmniBufWriter(64);
     for (var i = 0; i < occs.length; i++) {
+      budget.consumeBytes(ob.DecodeBudget.subMsgOverheadBytes);
       final (start, end) = occs[i];
       final r = ob.OmniBufReader(rawBytes, start, end);
       final len = r.readCheckedLength();
+      final seg = Uint8List.sublistView(rawBytes, r.pos, r.pos + len);
+      ob.validatePacketAtDepth(seg,
+          depth: nextDepth,
+          maxDepth: maxDepth,
+          validateStrings: true,
+          budget: budget);
+      budget.consumeBytes(len);
       w.writeRawSlice(rawBytes, r.pos, r.pos + len);
     }
-    return OpaqueEditions2024Child(w.toBytes());
+    return OpaqueEditions2024Child(w.toBytes(),
+        decodeOptions: opts, depth: nextDepth);
   }
 
   Editions2024Child? get choiceChild {
     final op = choiceChildOpaque;
     if (op == null) return null;
-    return Editions2024Child.decode(op.rawBytes);
+    final opts = decodeOptions;
+    opts.validatedMaxDepth();
+    if (op.rawBytes.length > opts.maxMessageBytes) {
+      throw ob.OmniBufAllocationLimitException(
+          'packet size ${op.rawBytes.length} exceeds maxMessageBytes ${opts.maxMessageBytes}');
+    }
+    final budget = ob.DecodeBudget(opts.maxCollectionElements,
+        maxAllocBytes: opts.maxAllocBytes);
+    budget.consumeBytes(ob.DecodeBudget.subMsgOverheadBytes);
+    final msg = Editions2024Child();
+    msg.decodeBody(ob.OmniBufReader(op.rawBytes), op.opaqueDepth, opts, budget);
+    return msg;
   }
 
   set choiceChild(Editions2024Child? value) {
@@ -1716,11 +2048,11 @@ class OpaqueTestEditions2024 extends ob.OpaqueMessage {
       return;
     }
     clear_choice();
-    final est = value.estimateBodyBytes(1);
+    final est = value.estimateBodyBytes(opaqueDepth + 1);
     final w = ob.OmniBufWriter(est + 8);
     w.writeTag(17, ob.WireType.subMsg);
     final slot = w.reserveLenAuto(est);
-    value.encodeInto(w, depth: 1);
+    value.encodeInto(w, depth: opaqueDepth + 1);
     w.patchLenAuto(slot);
     setPatch(17, w.toBytes());
   }

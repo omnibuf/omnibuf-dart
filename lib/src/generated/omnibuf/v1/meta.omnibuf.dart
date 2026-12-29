@@ -37,28 +37,65 @@ class SchemaMeta {
     return n;
   }
 
-  static ob.SchemaMeta buildSchemaMeta({int maxDepth = 16}) {
-    return _buildSchemaMeta(0, maxDepth);
-  }
-
-  static ob.SchemaMeta _buildSchemaMeta(int depth, int maxDepth) {
+  static ob.SchemaMeta buildSchemaMeta(
+      {int maxDepth = 16, Set<String>? visited}) {
     final fields = <int, String>{
       1: 'type_name',
       2: 'fields',
       3: 'children',
     };
+    final seen = visited ?? <String>{};
     final children = <int, ob.SchemaMeta>{};
-    if (depth + 2 <= maxDepth) {
-      children[3] = SchemaMeta.buildSchemaMeta(maxDepth: maxDepth - depth - 2);
+    if (maxDepth >= 2 && seen.add('omnibuf.v1.SchemaMeta')) {
+      try {
+        if (!seen.contains('omnibuf.v1.SchemaMeta')) {
+          children[3] =
+              SchemaMeta.buildSchemaMeta(maxDepth: maxDepth - 2, visited: seen);
+        }
+      } finally {
+        seen.remove('omnibuf.v1.SchemaMeta');
+      }
     }
     return ob.SchemaMeta(
         typeName: 'omnibuf.v1.SchemaMeta', fields: fields, children: children);
   }
 
+  ob.SchemaMeta buildInstanceSchemaMeta({int maxDepth = 30}) {
+    final meta = ob.SchemaMeta(typeName: 'omnibuf.v1.SchemaMeta');
+    populateSchemaMeta(meta, maxDepth, Set<Object>.identity());
+    return meta;
+  }
+
+  void populateSchemaMeta(
+      ob.SchemaMeta target, int maxDepth, Set<Object> visiting) {
+    if (!visiting.add(this)) {
+      throw const ob.OmniBufSerializeException(
+          'cyclic message graph detected while building SchemaMeta');
+    }
+    try {
+      if (target.typeName.isEmpty) {
+        target.typeName = 'omnibuf.v1.SchemaMeta';
+      }
+      target.fields[1] = 'type_name';
+      target.fields[2] = 'fields';
+      target.fields[3] = 'children';
+      if (maxDepth >= 2) {
+        if (this.children.isNotEmpty) {
+          final childTarget = target.children.putIfAbsent(3, ob.SchemaMeta.new);
+          for (final v in this.children.values) {
+            v.populateSchemaMeta(childTarget, maxDepth - 2, visiting);
+          }
+        }
+      }
+    } finally {
+      visiting.remove(this);
+    }
+  }
+
   Uint8List encode({ob.EncodeOptions options = ob.EncodeOptions.defaults}) {
     final w = ob.OmniBufWriter(estimateBodyBytes());
     if (options.selfDescribing) {
-      buildSchemaMeta().writeField0(w);
+      buildInstanceSchemaMeta().writeField0(w, maxDepth: 30);
     }
     encodeInto(w, options: options);
     return w.toBytes();
@@ -75,6 +112,10 @@ class SchemaMeta {
       w.writeString(this.typeName);
     }
     if (this.fields.isNotEmpty) {
+      if (depth + 1 > ob.DecodeOptions.defaultMaxDepth) {
+        throw const ob.OmniBufSerializeException(
+            'message encoding depth exceeded limit of ${ob.DecodeOptions.defaultMaxDepth}');
+      }
       w.writeTag(2, ob.WireType.map);
       final slot = w.reserveLen2();
       w.writeByte(ob.WireType.uint);
@@ -93,6 +134,10 @@ class SchemaMeta {
       w.patchLen2(slot);
     }
     if (this.children.isNotEmpty) {
+      if (depth + 1 > ob.DecodeOptions.defaultMaxDepth) {
+        throw const ob.OmniBufSerializeException(
+            'message encoding depth exceeded limit of ${ob.DecodeOptions.defaultMaxDepth}');
+      }
       w.writeTag(3, ob.WireType.map);
       final slot = w.reserveLen2();
       w.writeByte(ob.WireType.uint);
@@ -171,12 +216,15 @@ class SchemaMeta {
           if (nextDepth > options.maxDepth) {
             throw ob.OmniBufDepthLimitException(options.maxDepth);
           }
+          activeBudget.consumeBytes(ob.DecodeBudget.subMsgOverheadBytes);
           final len = r.readCheckedLength();
           final bodyEnd = r.pos + len;
           final body = r.subReader(r.pos, bodyEnd);
           final (kWt, vWt, count) =
               body.readMapHeader(maxElements: options.maxCollectionElements);
           activeBudget.consume(count);
+          activeBudget.consumeBytes(ob.DecodeBudget.subMsgOverheadBytes);
+          activeBudget.consumeSlots(count, ob.DecodeBudget.mapEntrySlotBytes);
           if (kWt != ob.WireType.uint || vWt != ob.WireType.string) {
             throw ob.OmniBufTypeMismatchException(
                 'fields WireMap header mismatch: <$kWt, $vWt>');
@@ -200,12 +248,15 @@ class SchemaMeta {
           if (nextDepth > options.maxDepth) {
             throw ob.OmniBufDepthLimitException(options.maxDepth);
           }
+          activeBudget.consumeBytes(ob.DecodeBudget.subMsgOverheadBytes);
           final len = r.readCheckedLength();
           final bodyEnd = r.pos + len;
           final body = r.subReader(r.pos, bodyEnd);
           final (kWt, vWt, count) =
               body.readMapHeader(maxElements: options.maxCollectionElements);
           activeBudget.consume(count);
+          activeBudget.consumeBytes(ob.DecodeBudget.subMsgOverheadBytes);
+          activeBudget.consumeSlots(count, ob.DecodeBudget.mapEntrySlotBytes);
           if (kWt != ob.WireType.uint || vWt != ob.WireType.subMsg) {
             throw ob.OmniBufTypeMismatchException(
                 'children WireMap header mismatch: <$kWt, $vWt>');
@@ -216,6 +267,7 @@ class SchemaMeta {
             if (vDepth > options.maxDepth) {
               throw ob.OmniBufDepthLimitException(options.maxDepth);
             }
+            activeBudget.consumeBytes(ob.DecodeBudget.subMsgOverheadBytes);
             final vLen = body.readCheckedLength();
             final vEnd = body.pos + vLen;
             final vSub = body.subReader(body.pos, vEnd);
@@ -254,9 +306,11 @@ class SchemaMeta {
 }
 
 class OpaqueSchemaMeta extends ob.OpaqueMessage {
-  OpaqueSchemaMeta(super.rawBytes);
+  OpaqueSchemaMeta(super.rawBytes, {super.decodeOptions, super.depth});
 
   String get typeName {
+    final budget = ob.DecodeBudget(decodeOptions.maxCollectionElements,
+        maxAllocBytes: decodeOptions.maxAllocBytes);
     if (hasPatch(1)) {
       final p = getPatch(1);
       if (p == null || p.isEmpty) return '';
@@ -266,13 +320,14 @@ class OpaqueSchemaMeta extends ob.OpaqueMessage {
       if (wt != ob.WireType.string) {
         return '';
       }
-      return r.readString();
+      return r.readString(budget: budget);
     }
-    final hit = ob.findLastFieldWithWireType(rawBytes, 1, ob.WireType.string);
+    final hit = ob.findLastFieldWithWireType(rawBytes, 1, ob.WireType.string,
+        depth: opaqueDepth, maxDepth: decodeOptions.validatedMaxDepth());
     if (hit == null) return '';
     final (start, end, _) = hit;
     final r = ob.OmniBufReader(rawBytes, start, end);
-    return r.readString();
+    return r.readString(budget: budget);
   }
 
   set typeName(String value) {
@@ -287,16 +342,26 @@ class OpaqueSchemaMeta extends ob.OpaqueMessage {
   }
 
   Map<int, String> get fields {
+    final opts = decodeOptions;
+    final maxDepth = opts.validatedMaxDepth();
+    final colDepth = opaqueDepth + 1;
+    if (colDepth > maxDepth) {
+      throw ob.OmniBufDepthLimitException(maxDepth);
+    }
     final out = <int, String>{};
     if (hasPatch(2)) {
       final p = getPatch(2);
       if (p == null || p.isEmpty) return out;
-      final tmp = SchemaMeta.decode(p);
+      final tmp = SchemaMeta();
+      final patchBudget = ob.DecodeBudget(opts.maxCollectionElements,
+          maxAllocBytes: opts.maxAllocBytes);
+      tmp.decodeBody(ob.OmniBufReader(p), opaqueDepth, opts, patchBudget);
       return tmp.fields;
     }
-    final budget =
-        ob.DecodeBudget(ob.DecodeOptions.defaultMaxCollectionElements);
-    final occs = ob.findAllFields(rawBytes, 2);
+    final budget = ob.DecodeBudget(opts.maxCollectionElements,
+        maxAllocBytes: opts.maxAllocBytes);
+    final occs =
+        ob.findAllFields(rawBytes, 2, depth: opaqueDepth, maxDepth: maxDepth);
     for (var i = 0; i < occs.length; i++) {
       final (start, end, wt) = occs[i];
       if (wt != ob.WireType.map) continue;
@@ -304,14 +369,17 @@ class OpaqueSchemaMeta extends ob.OpaqueMessage {
       final len = r.readCheckedLength();
       final bodyEnd = r.pos + len;
       final body = r.subReader(r.pos, bodyEnd);
-      final (kWt, vWt, count) = body.readMapHeader();
+      final (kWt, vWt, count) =
+          body.readMapHeader(maxElements: opts.maxCollectionElements);
       budget.consume(count);
+      budget.consumeBytes(ob.DecodeBudget.subMsgOverheadBytes);
+      budget.consumeSlots(count, ob.DecodeBudget.mapEntrySlotBytes);
       if (kWt != ob.WireType.uint || vWt != ob.WireType.string) {
         throw ob.OmniBufTypeMismatchException('fields WireMap header mismatch');
       }
       for (var j = 0; j < count; j++) {
         final k = body.readUint32();
-        out[k] = body.readString();
+        out[k] = body.readString(budget: budget);
       }
       if (body.pos != bodyEnd) {
         throw const ob.OmniBufParseException('WireMap trailing bytes');
@@ -324,6 +392,10 @@ class OpaqueSchemaMeta extends ob.OpaqueMessage {
     if (value.isEmpty) {
       setPatch(2, null);
       return;
+    }
+    if (opaqueDepth + 1 > ob.DecodeOptions.defaultMaxDepth) {
+      throw const ob.OmniBufSerializeException(
+          'message encoding depth exceeded limit of ${ob.DecodeOptions.defaultMaxDepth}');
     }
     final w = ob.OmniBufWriter(64);
     w.writeTag(2, ob.WireType.map);
@@ -344,16 +416,26 @@ class OpaqueSchemaMeta extends ob.OpaqueMessage {
   }
 
   Map<int, SchemaMeta> get children {
+    final opts = decodeOptions;
+    final maxDepth = opts.validatedMaxDepth();
+    final colDepth = opaqueDepth + 1;
+    if (colDepth > maxDepth) {
+      throw ob.OmniBufDepthLimitException(maxDepth);
+    }
     final out = <int, SchemaMeta>{};
     if (hasPatch(3)) {
       final p = getPatch(3);
       if (p == null || p.isEmpty) return out;
-      final tmp = SchemaMeta.decode(p);
+      final tmp = SchemaMeta();
+      final patchBudget = ob.DecodeBudget(opts.maxCollectionElements,
+          maxAllocBytes: opts.maxAllocBytes);
+      tmp.decodeBody(ob.OmniBufReader(p), opaqueDepth, opts, patchBudget);
       return tmp.children;
     }
-    final budget =
-        ob.DecodeBudget(ob.DecodeOptions.defaultMaxCollectionElements);
-    final occs = ob.findAllFields(rawBytes, 3);
+    final budget = ob.DecodeBudget(opts.maxCollectionElements,
+        maxAllocBytes: opts.maxAllocBytes);
+    final occs =
+        ob.findAllFields(rawBytes, 3, depth: opaqueDepth, maxDepth: maxDepth);
     for (var i = 0; i < occs.length; i++) {
       final (start, end, wt) = occs[i];
       if (wt != ob.WireType.map) continue;
@@ -361,19 +443,27 @@ class OpaqueSchemaMeta extends ob.OpaqueMessage {
       final len = r.readCheckedLength();
       final bodyEnd = r.pos + len;
       final body = r.subReader(r.pos, bodyEnd);
-      final (kWt, vWt, count) = body.readMapHeader();
+      final (kWt, vWt, count) =
+          body.readMapHeader(maxElements: opts.maxCollectionElements);
       budget.consume(count);
+      budget.consumeBytes(ob.DecodeBudget.subMsgOverheadBytes);
+      budget.consumeSlots(count, ob.DecodeBudget.mapEntrySlotBytes);
       if (kWt != ob.WireType.uint || vWt != ob.WireType.subMsg) {
         throw ob.OmniBufTypeMismatchException(
             'children WireMap header mismatch');
       }
       for (var j = 0; j < count; j++) {
         final k = body.readUint32();
+        final vDepth = colDepth + 1;
+        if (vDepth > maxDepth) {
+          throw ob.OmniBufDepthLimitException(maxDepth);
+        }
+        budget.consumeBytes(ob.DecodeBudget.subMsgOverheadBytes);
         final vLen = body.readCheckedLength();
         final vEnd = body.pos + vLen;
         final vSub = body.subReader(body.pos, vEnd);
         final v = SchemaMeta();
-        v.decodeBody(vSub, 2, ob.DecodeOptions.defaults, budget);
+        v.decodeBody(vSub, vDepth, opts, budget);
         body.pos = vEnd;
         out[k] = v;
       }
@@ -389,6 +479,10 @@ class OpaqueSchemaMeta extends ob.OpaqueMessage {
       setPatch(3, null);
       return;
     }
+    if (opaqueDepth + 1 > ob.DecodeOptions.defaultMaxDepth) {
+      throw const ob.OmniBufSerializeException(
+          'message encoding depth exceeded limit of ${ob.DecodeOptions.defaultMaxDepth}');
+    }
     final w = ob.OmniBufWriter(64);
     w.writeTag(3, ob.WireType.map);
     final slot = w.reserveLen2();
@@ -402,7 +496,7 @@ class OpaqueSchemaMeta extends ob.OpaqueMessage {
       final v = value[k]!;
       w.writeVarint(k & 0xFFFFFFFF);
       final vSlot = w.reserveLen2();
-      v.encodeInto(w, depth: 2);
+      v.encodeInto(w, depth: opaqueDepth + 2);
       w.patchLen2(vSlot);
     }
     w.patchLen2(slot);

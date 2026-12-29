@@ -103,6 +103,8 @@ const Set<String> _reservedFieldNames = <String>{
   'reset',
   'estimateBodyBytes',
   'buildSchemaMeta',
+  'buildInstanceSchemaMeta',
+  'populateSchemaMeta',
   'encode',
   'encodeInto',
   'decode',
@@ -110,11 +112,14 @@ const Set<String> _reservedFieldNames = <String>{
   'decodeBody',
   // OpaqueMessage base class members
   'rawBytes',
+  'decodeOptions',
+  'opaqueDepth',
   'setPatch',
   'hasPatch',
   'getPatch',
   'clearPatches',
   'marshalAppend',
+  'tryMarshal',
   'marshalInto',
 };
 

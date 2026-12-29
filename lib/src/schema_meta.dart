@@ -175,6 +175,7 @@ class SchemaMeta {
   }) {
     final effectiveBudget = budget ?? DecodeBudget(maxElements);
     effectiveBudget.consume(1);
+    effectiveBudget.consumeBytes(DecodeBudget.subMsgOverheadBytes);
     final nextDepth = depth + 1;
     if (nextDepth > maxDepth) {
       throw OmniBufDepthLimitException(maxDepth);
@@ -219,6 +220,7 @@ class SchemaMeta {
             maxElements: effectiveBudget.maxElements,
           );
           effectiveBudget.consume(count);
+          effectiveBudget.consumeSlots(count, DecodeBudget.mapEntrySlotBytes);
           if (kt != WireType.uint || vt != WireType.string) {
             throw OmniBufTypeMismatchException(
               'SchemaMeta.fields expects map<uint, string>, got <$kt, $vt>',
@@ -257,6 +259,7 @@ class SchemaMeta {
             maxElements: effectiveBudget.maxElements,
           );
           effectiveBudget.consume(count);
+          effectiveBudget.consumeSlots(count, DecodeBudget.mapEntrySlotBytes);
           if (kt != WireType.uint || vt != WireType.subMsg) {
             throw OmniBufTypeMismatchException(
               'SchemaMeta.children expects map<uint, submsg>, got <$kt, $vt>',

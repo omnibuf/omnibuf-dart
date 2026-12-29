@@ -232,5 +232,44 @@ void main() {
         throwsA(isA<FormatException>()),
       );
     });
+
+    test(
+        'emits cycle-breaking visited set and instance-driven SchemaMeta for multi-branch recursive messages',
+        () {
+      final fd = ProtoFileDescriptor()
+        ..name = 'tree.proto'
+        ..packageName = 'demo'
+        ..syntax = 'proto3';
+      final node = ProtoMessageDescriptor()..name = 'MultiNode';
+      node.fields.addAll([
+        ProtoFieldDescriptor()
+          ..name = 'name'
+          ..number = 1
+          ..label = 1
+          ..type = 9,
+        ProtoFieldDescriptor()
+          ..name = 'left'
+          ..number = 2
+          ..label = 1
+          ..type = 11
+          ..typeName = '.demo.MultiNode',
+        ProtoFieldDescriptor()
+          ..name = 'right'
+          ..number = 3
+          ..label = 1
+          ..type = 11
+          ..typeName = '.demo.MultiNode',
+      ]);
+      fd.messages.add(node);
+
+      final req = CodeGeneratorRequest()
+        ..fileToGenerate.add('tree.proto')
+        ..protoFiles.add(fd);
+      final code = generateOmniBufDart(req).files.single.content;
+      expect(code, contains("seen.add('demo.MultiNode')"));
+      expect(code, contains("if (!seen.contains('demo.MultiNode'))"));
+      expect(code,
+          contains('buildInstanceSchemaMeta().writeField0(w, maxDepth: 30)'));
+    });
   });
 }

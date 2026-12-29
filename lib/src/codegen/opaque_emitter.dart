@@ -14,7 +14,8 @@ void emitOpaqueMessage(
   CodegenContext ctx,
 ) {
   sb.writeln('class Opaque$className extends ob.OpaqueMessage {');
-  sb.writeln('  Opaque$className(super.rawBytes);');
+  sb.writeln(
+      '  Opaque$className(super.rawBytes, {super.decodeOptions, super.depth});');
   sb.writeln();
 
   for (final idx in realOneofIndices) {
@@ -38,7 +39,9 @@ void emitOpaqueMessage(
     sb.writeln('      }');
     sb.writeln('    }');
     sb.writeln('    if (anyPatch) return 0;');
-    sb.writeln('    return ob.findLastOneofField(rawBytes, _oneof_$oname);');
+    sb.writeln(
+      '    return ob.findLastOneofField(rawBytes, _oneof_$oname, depth: opaqueDepth, maxDepth: decodeOptions.validatedMaxDepth());',
+    );
     sb.writeln('  }');
     sb.writeln();
     sb.writeln('  void clear_$oname() {');
@@ -81,17 +84,31 @@ void _emitOpaqueMapAccessors(
 
   // Getter
   sb.writeln('  Map<$kt, $vt> get $fname {');
+  sb.writeln('    final opts = decodeOptions;');
+  sb.writeln('    final maxDepth = opts.validatedMaxDepth();');
+  sb.writeln('    final colDepth = opaqueDepth + 1;');
+  sb.writeln('    if (colDepth > maxDepth) {');
+  sb.writeln('      throw ob.OmniBufDepthLimitException(maxDepth);');
+  sb.writeln('    }');
   sb.writeln('    final out = <$kt, $vt>{};');
   sb.writeln('    if (hasPatch(${f.number})) {');
   sb.writeln('      final p = getPatch(${f.number});');
   sb.writeln('      if (p == null || p.isEmpty) return out;');
-  sb.writeln('      final tmp = $className.decode(p);');
+  sb.writeln('      final tmp = $className();');
+  sb.writeln(
+    '      final patchBudget = ob.DecodeBudget(opts.maxCollectionElements, maxAllocBytes: opts.maxAllocBytes);',
+  );
+  sb.writeln(
+    '      tmp.decodeBody(ob.OmniBufReader(p), opaqueDepth, opts, patchBudget);',
+  );
   sb.writeln('      return tmp.$fname;');
   sb.writeln('    }');
   sb.writeln(
-    '    final budget = ob.DecodeBudget(ob.DecodeOptions.defaultMaxCollectionElements);',
+    '    final budget = ob.DecodeBudget(opts.maxCollectionElements, maxAllocBytes: opts.maxAllocBytes);',
   );
-  sb.writeln('    final occs = ob.findAllFields(rawBytes, ${f.number});');
+  sb.writeln(
+    '    final occs = ob.findAllFields(rawBytes, ${f.number}, depth: opaqueDepth, maxDepth: maxDepth);',
+  );
   sb.writeln('    for (var i = 0; i < occs.length; i++) {');
   sb.writeln('      final (start, end, wt) = occs[i];');
   sb.writeln('      if (wt != ob.WireType.map) continue;');
@@ -99,8 +116,14 @@ void _emitOpaqueMapAccessors(
   sb.writeln('      final len = r.readCheckedLength();');
   sb.writeln('      final bodyEnd = r.pos + len;');
   sb.writeln('      final body = r.subReader(r.pos, bodyEnd);');
-  sb.writeln('      final (kWt, vWt, count) = body.readMapHeader();');
+  sb.writeln(
+    '      final (kWt, vWt, count) = body.readMapHeader(maxElements: opts.maxCollectionElements);',
+  );
   sb.writeln('      budget.consume(count);');
+  sb.writeln('      budget.consumeBytes(ob.DecodeBudget.subMsgOverheadBytes);');
+  sb.writeln(
+    '      budget.consumeSlots(count, ob.DecodeBudget.mapEntrySlotBytes);',
+  );
   sb.writeln(
     '      if (kWt != ${wireTypeConst(kf.type)} || vWt != ${wireTypeConst(vf.type)}) {',
   );
@@ -110,21 +133,26 @@ void _emitOpaqueMapAccessors(
   sb.writeln('      }');
   sb.writeln('      for (var j = 0; j < count; j++) {');
   sb.writeln(
-    '        final k = ${readScalarExpr('body', kf.type, inCollection: true)};',
+    '        final k = ${readScalarExpr('body', kf.type, inCollection: true, budgetVar: 'budget')};',
   );
   if (ctx.isMessageType(vf)) {
+    sb.writeln('        final vDepth = colDepth + 1;');
+    sb.writeln('        if (vDepth > maxDepth) {');
+    sb.writeln('          throw ob.OmniBufDepthLimitException(maxDepth);');
+    sb.writeln('        }');
+    sb.writeln(
+      '        budget.consumeBytes(ob.DecodeBudget.subMsgOverheadBytes);',
+    );
     sb.writeln('        final vLen = body.readCheckedLength();');
     sb.writeln('        final vEnd = body.pos + vLen;');
     sb.writeln('        final vSub = body.subReader(body.pos, vEnd);');
     sb.writeln('        final v = $vt();');
-    sb.writeln(
-      '        v.decodeBody(vSub, 2, ob.DecodeOptions.defaults, budget);',
-    );
+    sb.writeln('        v.decodeBody(vSub, vDepth, opts, budget);');
     sb.writeln('        body.pos = vEnd;');
     sb.writeln('        out[k] = v;');
   } else {
     sb.writeln(
-      '        out[k] = ${readScalarExpr('body', vf.type, inCollection: true)};',
+      '        out[k] = ${readScalarExpr('body', vf.type, inCollection: true, budgetVar: 'budget')};',
     );
   }
   sb.writeln('      }');
@@ -144,6 +172,11 @@ void _emitOpaqueMapAccessors(
   sb.writeln('      setPatch(${f.number}, null);');
   sb.writeln('      return;');
   sb.writeln('    }');
+  sb.writeln('    if (opaqueDepth + 1 > ob.DecodeOptions.defaultMaxDepth) {');
+  sb.writeln(
+    "      throw const ob.OmniBufSerializeException('message encoding depth exceeded limit of \${ob.DecodeOptions.defaultMaxDepth}');",
+  );
+  sb.writeln('    }');
   sb.writeln('    final w = ob.OmniBufWriter(64);');
   sb.writeln('    w.writeTag(${f.number}, ob.WireType.map);');
   sb.writeln('    final slot = w.reserveLen2();');
@@ -158,7 +191,7 @@ void _emitOpaqueMapAccessors(
   sb.writeln('      ${writeScalarCall('w', kf.type, 'k')};');
   if (ctx.isMessageType(vf)) {
     sb.writeln('      final vSlot = w.reserveLen2();');
-    sb.writeln('      v.encodeInto(w, depth: 2);');
+    sb.writeln('      v.encodeInto(w, depth: opaqueDepth + 2);');
     sb.writeln('      w.patchLen2(vSlot);');
   } else {
     sb.writeln('      ${writeScalarCall('w', vf.type, 'v')};');
@@ -182,16 +215,31 @@ void _emitOpaqueRepeatedAccessors(
 
   // Getter
   sb.writeln('  List<$et> get $fname {');
+  sb.writeln('    final opts = decodeOptions;');
+  sb.writeln('    final maxDepth = opts.validatedMaxDepth();');
+  sb.writeln('    final colDepth = opaqueDepth + 1;');
+  sb.writeln('    if (colDepth > maxDepth) {');
+  sb.writeln('      throw ob.OmniBufDepthLimitException(maxDepth);');
+  sb.writeln('    }');
   sb.writeln('    final out = <$et>[];');
   sb.writeln('    if (hasPatch(${f.number})) {');
   sb.writeln('      final p = getPatch(${f.number});');
   sb.writeln('      if (p == null || p.isEmpty) return out;');
-  sb.writeln('      return $className.decode(p).$fname;');
+  sb.writeln('      final tmp = $className();');
+  sb.writeln(
+    '      final patchBudget = ob.DecodeBudget(opts.maxCollectionElements, maxAllocBytes: opts.maxAllocBytes);',
+  );
+  sb.writeln(
+    '      tmp.decodeBody(ob.OmniBufReader(p), opaqueDepth, opts, patchBudget);',
+  );
+  sb.writeln('      return tmp.$fname;');
   sb.writeln('    }');
   sb.writeln(
-    '    final budget = ob.DecodeBudget(ob.DecodeOptions.defaultMaxCollectionElements);',
+    '    final budget = ob.DecodeBudget(opts.maxCollectionElements, maxAllocBytes: opts.maxAllocBytes);',
   );
-  sb.writeln('    final occs = ob.findAllFields(rawBytes, ${f.number});');
+  sb.writeln(
+    '    final occs = ob.findAllFields(rawBytes, ${f.number}, depth: opaqueDepth, maxDepth: maxDepth);',
+  );
   sb.writeln('    for (var i = 0; i < occs.length; i++) {');
   sb.writeln('      final (start, end, wt) = occs[i];');
   sb.writeln('      if (wt != ob.WireType.array) continue;');
@@ -199,8 +247,14 @@ void _emitOpaqueRepeatedAccessors(
   sb.writeln('      final len = r.readCheckedLength();');
   sb.writeln('      final bodyEnd = r.pos + len;');
   sb.writeln('      final body = r.subReader(r.pos, bodyEnd);');
-  sb.writeln('      final (elemWt, count) = body.readArrayHeader();');
+  sb.writeln(
+    '      final (elemWt, count) = body.readArrayHeader(maxElements: opts.maxCollectionElements);',
+  );
   sb.writeln('      budget.consume(count);');
+  sb.writeln('      budget.consumeBytes(ob.DecodeBudget.subMsgOverheadBytes);');
+  sb.writeln(
+    '      budget.consumeSlots(count, ob.DecodeBudget.arraySlotBytes);',
+  );
   sb.writeln('      if (elemWt != ${wireTypeConst(f.type)}) {');
   sb.writeln(
     "        throw ob.OmniBufTypeMismatchException('${f.name} WireArray ElementType mismatch');",
@@ -208,18 +262,23 @@ void _emitOpaqueRepeatedAccessors(
   sb.writeln('      }');
   sb.writeln('      for (var j = 0; j < count; j++) {');
   if (ctx.isMessageType(f)) {
+    sb.writeln('        final itemDepth = colDepth + 1;');
+    sb.writeln('        if (itemDepth > maxDepth) {');
+    sb.writeln('          throw ob.OmniBufDepthLimitException(maxDepth);');
+    sb.writeln('        }');
+    sb.writeln(
+      '        budget.consumeBytes(ob.DecodeBudget.subMsgOverheadBytes);',
+    );
     sb.writeln('        final iLen = body.readCheckedLength();');
     sb.writeln('        final iEnd = body.pos + iLen;');
     sb.writeln('        final iSub = body.subReader(body.pos, iEnd);');
     sb.writeln('        final item = $et();');
-    sb.writeln(
-      '        item.decodeBody(iSub, 2, ob.DecodeOptions.defaults, budget);',
-    );
+    sb.writeln('        item.decodeBody(iSub, itemDepth, opts, budget);');
     sb.writeln('        body.pos = iEnd;');
     sb.writeln('        out.add(item);');
   } else {
     sb.writeln(
-      '        out.add(${readScalarExpr('body', f.type, inCollection: true)});',
+      '        out.add(${readScalarExpr('body', f.type, inCollection: true, budgetVar: 'budget')});',
     );
   }
   sb.writeln('      }');
@@ -239,6 +298,11 @@ void _emitOpaqueRepeatedAccessors(
   sb.writeln('      setPatch(${f.number}, null);');
   sb.writeln('      return;');
   sb.writeln('    }');
+  sb.writeln('    if (opaqueDepth + 1 > ob.DecodeOptions.defaultMaxDepth) {');
+  sb.writeln(
+    "      throw const ob.OmniBufSerializeException('message encoding depth exceeded limit of \${ob.DecodeOptions.defaultMaxDepth}');",
+  );
+  sb.writeln('    }');
   sb.writeln('    final w = ob.OmniBufWriter(64);');
   sb.writeln('    w.writeTag(${f.number}, ob.WireType.array);');
   sb.writeln('    final slot = w.reserveLen2();');
@@ -248,7 +312,7 @@ void _emitOpaqueRepeatedAccessors(
   if (ctx.isMessageType(f)) {
     sb.writeln('      final item = value[i];');
     sb.writeln('      final iSlot = w.reserveLen2();');
-    sb.writeln('      item.encodeInto(w, depth: 2);');
+    sb.writeln('      item.encodeInto(w, depth: opaqueDepth + 2);');
     sb.writeln('      w.patchLen2(iSlot);');
   } else {
     sb.writeln('      ${writeScalarCall('w', f.type, 'value[i]')};');
@@ -279,6 +343,12 @@ void _emitOpaqueSubMsgAccessors(
 
   // Zero-decode Opaque submessage getter
   sb.writeln('  $omt? get ${fname}Opaque {');
+  sb.writeln('    final opts = decodeOptions;');
+  sb.writeln('    final maxDepth = opts.validatedMaxDepth();');
+  sb.writeln('    final nextDepth = opaqueDepth + 1;');
+  sb.writeln('    if (nextDepth > maxDepth) {');
+  sb.writeln('      throw ob.OmniBufDepthLimitException(maxDepth);');
+  sb.writeln('    }');
   sb.writeln('    if (hasPatch(${f.number})) {');
   sb.writeln('      final p = getPatch(${f.number});');
   sb.writeln('      if (p == null || p.isEmpty) return null;');
@@ -286,41 +356,67 @@ void _emitOpaqueSubMsgAccessors(
   sb.writeln('      r.readTag();');
   sb.writeln('      final len = r.readCheckedLength();');
   sb.writeln(
-    '      return $omt(Uint8List.sublistView(p, r.pos, r.pos + len));',
+    '      return $omt(Uint8List.sublistView(p, r.pos, r.pos + len), decodeOptions: opts, depth: nextDepth);',
   );
   sb.writeln('    }');
   if (oneofName != null) {
     sb.writeln('    if (which_$oneofName != ${f.number}) { return null; }');
     sb.writeln(
-      '    final occs = ob.findActiveOneofSubMsgFields(rawBytes, ${f.number}, _oneof_$oneofName);',
+      '    final occs = ob.findActiveOneofSubMsgFields(rawBytes, ${f.number}, _oneof_$oneofName, depth: opaqueDepth, maxDepth: maxDepth);',
     );
     sb.writeln('    if (occs.isEmpty) return null;');
+    sb.writeln(
+      '    final budget = ob.DecodeBudget(opts.maxCollectionElements, maxAllocBytes: opts.maxAllocBytes);',
+    );
     sb.writeln('    if (occs.length == 1) {');
+    sb.writeln(
+      '      budget.consumeBytes(ob.DecodeBudget.subMsgOverheadBytes);',
+    );
     sb.writeln('      final (start, end) = occs[0];');
     sb.writeln('      final r = ob.OmniBufReader(rawBytes, start, end);');
     sb.writeln('      final len = r.readCheckedLength();');
     sb.writeln(
-      '      return $omt(Uint8List.sublistView(rawBytes, r.pos, r.pos + len));',
+      '      return $omt(Uint8List.sublistView(rawBytes, r.pos, r.pos + len), decodeOptions: opts, depth: nextDepth);',
     );
     sb.writeln('    }');
     sb.writeln('    final w = ob.OmniBufWriter(64);');
     sb.writeln('    for (var i = 0; i < occs.length; i++) {');
+    sb.writeln(
+      '      budget.consumeBytes(ob.DecodeBudget.subMsgOverheadBytes);',
+    );
     sb.writeln('      final (start, end) = occs[i];');
     sb.writeln('      final r = ob.OmniBufReader(rawBytes, start, end);');
     sb.writeln('      final len = r.readCheckedLength();');
+    sb.writeln(
+      '      final seg = Uint8List.sublistView(rawBytes, r.pos, r.pos + len);',
+    );
+    sb.writeln(
+      '      ob.validatePacketAtDepth(seg, depth: nextDepth, maxDepth: maxDepth, validateStrings: true, budget: budget);',
+    );
+    sb.writeln('      budget.consumeBytes(len);');
     sb.writeln('      w.writeRawSlice(rawBytes, r.pos, r.pos + len);');
     sb.writeln('    }');
-    sb.writeln('    return $omt(w.toBytes());');
+    sb.writeln(
+      '    return $omt(w.toBytes(), decodeOptions: opts, depth: nextDepth);',
+    );
   } else {
-    sb.writeln('    final occs = ob.findAllFields(rawBytes, ${f.number});');
+    sb.writeln(
+      '    final occs = ob.findAllFields(rawBytes, ${f.number}, depth: opaqueDepth, maxDepth: maxDepth);',
+    );
     sb.writeln('    if (occs.isEmpty) return null;');
+    sb.writeln(
+      '    final budget = ob.DecodeBudget(opts.maxCollectionElements, maxAllocBytes: opts.maxAllocBytes);',
+    );
     sb.writeln('    if (occs.length == 1) {');
     sb.writeln('      final (start, end, wt) = occs[0];');
     sb.writeln('      if (wt != ob.WireType.subMsg) return null;');
+    sb.writeln(
+      '      budget.consumeBytes(ob.DecodeBudget.subMsgOverheadBytes);',
+    );
     sb.writeln('      final r = ob.OmniBufReader(rawBytes, start, end);');
     sb.writeln('      final len = r.readCheckedLength();');
     sb.writeln(
-      '      return $omt(Uint8List.sublistView(rawBytes, r.pos, r.pos + len));',
+      '      return $omt(Uint8List.sublistView(rawBytes, r.pos, r.pos + len), decodeOptions: opts, depth: nextDepth);',
     );
     sb.writeln('    }');
     sb.writeln('    final w = ob.OmniBufWriter(64);');
@@ -329,11 +425,23 @@ void _emitOpaqueSubMsgAccessors(
     sb.writeln('      final (start, end, wt) = occs[i];');
     sb.writeln('      if (wt != ob.WireType.subMsg) continue;');
     sb.writeln('      found = true;');
+    sb.writeln(
+      '      budget.consumeBytes(ob.DecodeBudget.subMsgOverheadBytes);',
+    );
     sb.writeln('      final r = ob.OmniBufReader(rawBytes, start, end);');
     sb.writeln('      final len = r.readCheckedLength();');
+    sb.writeln(
+      '      final seg = Uint8List.sublistView(rawBytes, r.pos, r.pos + len);',
+    );
+    sb.writeln(
+      '      ob.validatePacketAtDepth(seg, depth: nextDepth, maxDepth: maxDepth, validateStrings: true, budget: budget);',
+    );
+    sb.writeln('      budget.consumeBytes(len);');
     sb.writeln('      w.writeRawSlice(rawBytes, r.pos, r.pos + len);');
     sb.writeln('    }');
-    sb.writeln('    return found ? $omt(w.toBytes()) : null;');
+    sb.writeln(
+      '    return found ? $omt(w.toBytes(), decodeOptions: opts, depth: nextDepth) : null;',
+    );
   }
   sb.writeln('  }');
   sb.writeln();
@@ -342,7 +450,22 @@ void _emitOpaqueSubMsgAccessors(
   sb.writeln('  $mt? get $fname {');
   sb.writeln('    final op = ${fname}Opaque;');
   sb.writeln('    if (op == null) return null;');
-  sb.writeln('    return $mt.decode(op.rawBytes);');
+  sb.writeln('    final opts = decodeOptions;');
+  sb.writeln('    opts.validatedMaxDepth();');
+  sb.writeln('    if (op.rawBytes.length > opts.maxMessageBytes) {');
+  sb.writeln(
+    "      throw ob.OmniBufAllocationLimitException('packet size \${op.rawBytes.length} exceeds maxMessageBytes \${opts.maxMessageBytes}');",
+  );
+  sb.writeln('    }');
+  sb.writeln(
+    '    final budget = ob.DecodeBudget(opts.maxCollectionElements, maxAllocBytes: opts.maxAllocBytes);',
+  );
+  sb.writeln('    budget.consumeBytes(ob.DecodeBudget.subMsgOverheadBytes);');
+  sb.writeln('    final msg = $mt();');
+  sb.writeln(
+    '    msg.decodeBody(ob.OmniBufReader(op.rawBytes), op.opaqueDepth, opts, budget);',
+  );
+  sb.writeln('    return msg;');
   sb.writeln('  }');
   sb.writeln();
 
@@ -359,11 +482,11 @@ void _emitOpaqueSubMsgAccessors(
   if (oneofName != null) {
     sb.writeln('    clear_$oneofName();');
   }
-  sb.writeln('    final est = value.estimateBodyBytes(1);');
+  sb.writeln('    final est = value.estimateBodyBytes(opaqueDepth + 1);');
   sb.writeln('    final w = ob.OmniBufWriter(est + 8);');
   sb.writeln('    w.writeTag(${f.number}, ob.WireType.subMsg);');
   sb.writeln('    final slot = w.reserveLenAuto(est);');
-  sb.writeln('    value.encodeInto(w, depth: 1);');
+  sb.writeln('    value.encodeInto(w, depth: opaqueDepth + 1);');
   sb.writeln('    w.patchLenAuto(slot);');
   sb.writeln('    setPatch(${f.number}, w.toBytes());');
   sb.writeln('  }');
@@ -395,6 +518,7 @@ void _emitOpaqueScalarAccessors(
 ) {
   final dt = dartScalarType(f.type);
   final defExpr = ctx.fieldDefaultExpr(f);
+  final needsBudget = f.type == PbType.stringType || f.type == PbType.bytesType;
 
   if (oneofName != null) {
     sb.writeln('  bool get has_$fname => which_$oneofName == ${f.number};');
@@ -403,8 +527,8 @@ void _emitOpaqueScalarAccessors(
     );
   } else if (f.explicitPresence) {
     final wireCheck = f.type == PbType.boolType
-        ? 'ob.findLastBoolField(rawBytes, ${f.number}) != null'
-        : 'ob.findLastFieldWithWireType(rawBytes, ${f.number}, ${wireTypeConst(f.type)}) != null';
+        ? 'ob.findLastBoolField(rawBytes, ${f.number}, depth: opaqueDepth, maxDepth: decodeOptions.validatedMaxDepth()) != null'
+        : 'ob.findLastFieldWithWireType(rawBytes, ${f.number}, ${wireTypeConst(f.type)}, depth: opaqueDepth, maxDepth: decodeOptions.validatedMaxDepth()) != null';
     sb.writeln(
       '  bool get has_$fname => hasPatch(${f.number}) ? (getPatch(${f.number})?.isNotEmpty ?? false) : $wireCheck;',
     );
@@ -413,6 +537,11 @@ void _emitOpaqueScalarAccessors(
 
   // Getter
   sb.writeln('  $dt get $fname {');
+  if (needsBudget) {
+    sb.writeln(
+      '    final budget = ob.DecodeBudget(decodeOptions.maxCollectionElements, maxAllocBytes: decodeOptions.maxAllocBytes);',
+    );
+  }
   sb.writeln('    if (hasPatch(${f.number})) {');
   sb.writeln('      final p = getPatch(${f.number});');
   sb.writeln(
@@ -429,7 +558,9 @@ void _emitOpaqueScalarAccessors(
     sb.writeln(
       '      if (wt != ${wireTypeConst(f.type)}) { return $defExpr; }',
     );
-    sb.writeln('      return ${readScalarExpr('r', f.type)};');
+    sb.writeln(
+      '      return ${readScalarExpr('r', f.type, budgetVar: needsBudget ? 'budget' : null)};',
+    );
   }
   sb.writeln('    }');
   if (oneofName != null) {
@@ -439,20 +570,22 @@ void _emitOpaqueScalarAccessors(
   }
   if (f.type == PbType.boolType) {
     sb.writeln(
-      '    final wt = ob.findLastBoolField(rawBytes, ${f.number});',
+      '    final wt = ob.findLastBoolField(rawBytes, ${f.number}, depth: opaqueDepth, maxDepth: decodeOptions.validatedMaxDepth());',
     );
     sb.writeln('    if (wt == null) return $defExpr;');
     sb.writeln('    return wt == ob.WireType.boolTrue;');
   } else {
     sb.writeln(
-      '    final hit = ob.findLastFieldWithWireType(rawBytes, ${f.number}, ${wireTypeConst(f.type)});',
+      '    final hit = ob.findLastFieldWithWireType(rawBytes, ${f.number}, ${wireTypeConst(f.type)}, depth: opaqueDepth, maxDepth: decodeOptions.validatedMaxDepth());',
     );
     sb.writeln(
       '    if (hit == null) return $defExpr;',
     );
     sb.writeln('    final (start, end, _) = hit;');
     sb.writeln('    final r = ob.OmniBufReader(rawBytes, start, end);');
-    sb.writeln('    return ${readScalarExpr('r', f.type)};');
+    sb.writeln(
+      '    return ${readScalarExpr('r', f.type, budgetVar: needsBudget ? 'budget' : null)};',
+    );
   }
   sb.writeln('  }');
   sb.writeln();
