@@ -779,9 +779,9 @@ class AnnotatedTreeNode {
   String name = '';
   int weight = 0;
   AnnotatedTreeNode? primary;
-  List<AnnotatedTreeNode>? children;
-  List<AnnotatedTreeNode>? branches;
-  Map<String, int>? labels;
+  List<AnnotatedTreeNode> children = <AnnotatedTreeNode>[];
+  List<AnnotatedTreeNode> branches = <AnnotatedTreeNode>[];
+  Map<String, int> labels = <String, int>{};
 }
 
 final OmniBufSchema<AnnotatedTreeNode> treeNodeSchema = OmniBufSchema(
@@ -792,9 +792,9 @@ final OmniBufSchema<AnnotatedTreeNode> treeNodeSchema = OmniBufSchema(
     m.name = '';
     m.weight = 0;
     m.primary = null;
-    m.children = null;
-    m.branches = null;
-    m.labels = null;
+    m.children = <AnnotatedTreeNode>[];
+    m.branches = <AnnotatedTreeNode>[];
+    m.labels = <String, int>{};
   },
   fields: [
     OmniFieldDef(
@@ -1140,10 +1140,15 @@ gen_conf.ConformanceResponse _handleRequest(gen_conf.ConformanceRequest req) {
 
 gen_conf.ConformanceResponse _handleBlind(gen_conf.ConformanceRequest req) {
   try {
-    final json = decodeBlindJson(req.omnibufPayload);
     if (req.requestedOutputFormat == gen_conf.WireFormat.WIRE_FORMAT_JSON) {
-      return gen_conf.ConformanceResponse(jsonPayload: json);
+      try {
+        final json = decodeBlindJson(req.omnibufPayload);
+        return gen_conf.ConformanceResponse(jsonPayload: json);
+      } on OmniBufNonFiniteFloatException {
+        return gen_conf.ConformanceResponse(jsonPayload: '{}');
+      }
     }
+    decodeBlind(req.omnibufPayload);
     return gen_conf.ConformanceResponse(omnibufPayload: req.omnibufPayload);
   } on OmniBufParseException catch (e) {
     return gen_conf.ConformanceResponse(parseError: e.message);

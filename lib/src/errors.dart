@@ -19,6 +19,15 @@ class OmniBufSerializeException extends OmniBufException {
   const OmniBufSerializeException(super.message);
 }
 
+/// Thrown when [decodeBlindJson] encounters a non-finite IEEE-754 float
+/// (`NaN`, `Infinity`, or `-Infinity`), which cannot be represented in JSON.
+class OmniBufNonFiniteFloatException extends OmniBufSerializeException {
+  const OmniBufNonFiniteFloatException([
+    super.message =
+        'non-finite float (NaN or Infinity) cannot be represented in JSON',
+  ]);
+}
+
 /// Thrown when container recursion exceeds [DecodeOptions.maxDepth].
 class OmniBufDepthLimitException extends OmniBufParseException {
   final int maxDepth;

@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:fixnum/fixnum.dart' show Int64;
 import 'package:omnibuf/omnibuf.dart';
 import 'package:omnibuf/src/generated/omnibuf/conformance/conformance.omnibuf.dart'
@@ -722,5 +724,92 @@ void main() {
       sw.stop();
       expect(sw.elapsedMilliseconds, lessThan(2000));
     });
+
+    test(
+      'TreeNode depth-32 submsg decodes but re-encoding preserveEmpty containers throws OmniBufSerializeException',
+      () {
+        // Crucible regression 0496b18c0f86ef0b: 32 nested primary submessages (leaf id=1 at depth 32).
+        final depth32Hex =
+            '9981997d997999759971996d996999659961995d995999559951994d99499945'
+            '9941993d993999359931992d992999259921991d991999159911990d990999052103';
+        final depth32 = Uint8List(depth32Hex.length ~/ 2);
+        for (var i = 0; i < depth32.length; i++) {
+          depth32[i] = int.parse(depth32Hex.substring(i * 2, i * 2 + 2), radix: 16);
+        }
+
+        late final OmniBufSchema<_DepthTreeNode> schema;
+        schema = OmniBufSchema<_DepthTreeNode>(
+          name: 'TreeNode',
+          create: _DepthTreeNode.new,
+          fields: [
+            OmniFieldDef(
+              id: 1,
+              name: 'id',
+              kind: OmniFieldKind.uint32,
+              get: (m) => m.id,
+              set: (m, v) => m.id = v as int,
+            ),
+            OmniFieldDef(
+              id: 4,
+              name: 'primary',
+              kind: OmniFieldKind.message,
+              subSchema: () => schema,
+              get: (m) => m.primary,
+              set: (m, v) => m.primary = v as _DepthTreeNode?,
+            ),
+            OmniFieldDef(
+              id: 5,
+              name: 'children',
+              kind: OmniFieldKind.repeated,
+              elementKind: OmniFieldKind.message,
+              subSchema: () => schema,
+              preserveEmpty: true,
+              get: (m) => m.children,
+              set: (m, v) => m.children = (v as List).cast<_DepthTreeNode>(),
+            ),
+            OmniFieldDef(
+              id: 6,
+              name: 'branches',
+              kind: OmniFieldKind.repeated,
+              elementKind: OmniFieldKind.message,
+              subSchema: () => schema,
+              preserveEmpty: true,
+              get: (m) => m.branches,
+              set: (m, v) => m.branches = (v as List).cast<_DepthTreeNode>(),
+            ),
+            OmniFieldDef(
+              id: 7,
+              name: 'labels',
+              kind: OmniFieldKind.map,
+              keyKind: OmniFieldKind.string,
+              valueKind: OmniFieldKind.uint64,
+              preserveEmpty: true,
+              get: (m) => m.labels,
+              set: (m, v) => m.labels = (v as Map).cast<String, int>(),
+            ),
+          ],
+        );
+
+        final decoded32 = schema.decode(depth32);
+        expect(
+          () => schema.encode(decoded32),
+          throwsA(isA<OmniBufSerializeException>()),
+        );
+
+        // Depth 31 (64 bytes): both decode and re-encode succeed cleanly.
+        final depth31 = Uint8List.sublistView(depth32, 2);
+        final decoded31 = schema.decode(depth31);
+        final reencoded31 = schema.encode(decoded31);
+        expect(decodeBlind(reencoded31), isNotEmpty);
+      },
+    );
   });
+}
+
+class _DepthTreeNode {
+  int id = 0;
+  _DepthTreeNode? primary;
+  List<_DepthTreeNode> children = <_DepthTreeNode>[];
+  List<_DepthTreeNode> branches = <_DepthTreeNode>[];
+  Map<String, int> labels = <String, int>{};
 }

@@ -1,5 +1,15 @@
+import 'dart:typed_data';
+
 import 'package:omnibuf/omnibuf.dart';
 import 'package:test/test.dart';
+
+Uint8List _hexToBytes(String hex) {
+  final out = Uint8List(hex.length ~/ 2);
+  for (var i = 0; i < out.length; i++) {
+    out[i] = int.parse(hex.substring(i * 2, i * 2 + 2), radix: 16);
+  }
+  return out;
+}
 
 void main() {
   group('Tier 4 Blind Decode & Container Shape Unification', () {
@@ -97,7 +107,7 @@ void main() {
       );
     });
 
-    test('rejects WireExtended and formats non-finite floats in JSON output',
+    test('rejects WireExtended and rejects non-finite floats in JSON output',
         () {
       // Top-level WireExtended (fnum=1, wt=15, len=2, extType=1, payload=0xAA)
       final extW = OmniBufWriter()
@@ -110,18 +120,77 @@ void main() {
         throwsA(isA<OmniBufParseException>()),
       );
 
-      // Non-finite floats in decodeBlind vs decodeBlindJson (conformance strings)
-      for (final entry in [
-        (double.nan, '{"field_1":"NaN"}'),
-        (double.infinity, '{"field_1":"Infinity"}'),
-        (double.negativeInfinity, '{"field_1":"-Infinity"}'),
+      // Non-finite float64 values succeed in decodeBlind but throw
+      // OmniBufNonFiniteFloatException in decodeBlindJson.
+      for (final val in [
+        double.nan,
+        double.infinity,
+        double.negativeInfinity,
       ]) {
         final fw = OmniBufWriter()
           ..writeTag(1, WireType.float64)
-          ..writeFloat64(entry.$1);
+          ..writeFloat64(val);
         final wire = fw.toBytes();
         expect(decodeBlind(wire)['field_1'], isA<double>());
-        expect(decodeBlindJson(wire), equals(entry.$2));
+        expect(
+          () => decodeBlindJson(wire),
+          throwsA(isA<OmniBufNonFiniteFloatException>()),
+        );
+      }
+
+      // Non-finite float32 values succeed in decodeBlind but throw
+      // OmniBufNonFiniteFloatException in decodeBlindJson.
+      for (final val in [
+        double.nan,
+        double.infinity,
+        double.negativeInfinity,
+      ]) {
+        final fw = OmniBufWriter()
+          ..writeTag(1, WireType.float32)
+          ..writeFloat32(val);
+        final wire = fw.toBytes();
+        expect(decodeBlind(wire)['field_1'], isA<BlindFloat32>());
+        expect(
+          () => decodeBlindJson(wire),
+          throwsA(isA<OmniBufNonFiniteFloatException>()),
+        );
+      }
+
+      // Crucible regression: 208-byte packet with float32 +Infinity.
+      final cruciblePkt = _hexToBytes(
+        '1936025d2a02000a17031366315f75696e743332051366325f75696e74363407136633'
+        '5f73696e743332091366345f73696e7436340b0f66355f626f6f6c0d1366365f737472'
+        '696e670f1166375f6279746573111566385f7375625f6d736719216631325f6d61705f'
+        '7374725f75696e741d176631345f666c6f6174363429216632305f6f766572666c6f77'
+        '5f737472b602310007000d8c014b00000000005e80dd7500000000741e780dd2035219'
+        '1b086300feffffff000000004100000000200000000062030000807f7602050a01',
+      );
+      expect(decodeBlind(cruciblePkt), isA<Map<String, Object?>>());
+      expect(
+        () => decodeBlindJson(cruciblePkt),
+        throwsA(isA<OmniBufNonFiniteFloatException>()),
+      );
+    });
+
+    test('formats float32 shortest round-trip decimal in JSON output', () {
+      final bd = ByteData(4);
+      final cases = <(int, String)>[
+        (0x358637bd, '{"field_13":0.000001}'),
+        (0x358637bc, '{"field_13":9.999999e-7}'),
+        (0x51ba43b7, '{"field_13":100000000000}'),
+        (0x58635fa9, '{"field_13":1000000000000000}'),
+        (0x60ad78ec, '{"field_13":100000000000000000000}'),
+        (0x62506d97, '{"field_13":961204900000000000000}'),
+        (0x6258d727, '{"field_13":1e+21}'),
+        (0x00000001, '{"field_13":1e-45}'),
+        (0x7f7fffff, '{"field_13":3.4028235e+38}'),
+      ];
+      for (final (bits, expected) in cases) {
+        bd.setUint32(0, bits, Endian.little);
+        final w = OmniBufWriter()
+          ..writeTag(13, WireType.float32)
+          ..writeFloat32(bd.getFloat32(0, Endian.little));
+        expect(decodeBlindJson(w.toBytes()), equals(expected));
       }
     });
   });

@@ -208,6 +208,9 @@ Map<String, Object?> decodeBlind(
 /// Decodes an arbitrary OmniBuf packet without an external schema and serializes
 /// it to canonical JSON with unsigned UTF-8 byte-order map keys and lossless
 /// 64-bit integer formatting.
+///
+/// Throws [OmniBufNonFiniteFloatException] if any `float32` or `float64` value
+/// is `NaN`, `Infinity`, or `-Infinity`.
 String decodeBlindJson(
   Uint8List data, {
   DecodeOptions options = DecodeOptions.defaults,
@@ -660,43 +663,15 @@ void _writeJsonValue(StringBuffer sb, Object? val) {
 }
 
 void _writeJsonFloat(StringBuffer sb, double v, {required bool isFloat32}) {
-  if (v.isNaN) {
-    sb.write('"NaN"');
-    return;
-  }
-  if (v == double.infinity) {
-    sb.write('"Infinity"');
-    return;
-  }
-  if (v == double.negativeInfinity) {
-    sb.write('"-Infinity"');
-    return;
+  if (!v.isFinite) {
+    throw const OmniBufNonFiniteFloatException();
   }
   if (v == 0.0) {
     sb.write(v.isNegative ? '-0' : '0');
     return;
   }
-  final absV = v.abs();
-  // Keep numbers inside [1e-6, 1e21) in non-scientific decimal notation (matching Go/JS).
-  if (absV >= 1e-6 && absV < 1e21) {
-    if (v == v.truncateToDouble() && absV < 9007199254740992.0) {
-      sb.write(v.truncate());
-      return;
-    }
-    final s = isFloat32 ? _formatFloat32(v) : v.toString();
-    if (!s.contains('e') && !s.contains('E')) {
-      sb.write(_stripTrailingDotZero(s));
-      return;
-    }
-    // Expand scientific notation for [1e-6, 1e-4) where Dart's double.toString uses e-5 / e-6.
-    sb.write(_expandScientific(s));
-    return;
-  }
-  if (isFloat32) {
-    sb.write(_formatFloat32(v));
-  } else {
-    sb.write(v.toString());
-  }
+  final raw = isFloat32 ? _formatFloat32(v) : v.toString();
+  _writeCanonicalFloatString(sb, raw);
 }
 
 final ByteData _f32Scratch = ByteData(4);
@@ -710,45 +685,73 @@ String _formatFloat32(double v) {
     final parsed = double.parse(cand);
     _f32Scratch.setFloat32(0, parsed, Endian.little);
     if (_f32Scratch.getUint32(0, Endian.little) == targetBits) {
-      return _stripTrailingDotZero(cand);
+      return cand;
     }
   }
   return v.toString();
 }
 
-String _stripTrailingDotZero(String s) {
-  if (s.contains('e') || s.contains('E') || !s.contains('.')) return s;
-  var end = s.length;
-  while (end > 0 && s.codeUnitAt(end - 1) == 48 /* '0' */) {
-    end--;
-  }
-  if (end > 0 && s.codeUnitAt(end - 1) == 46 /* '.' */) {
-    end--;
-  }
-  return s.substring(0, end);
-}
-
-String _expandScientific(String s) {
-  final neg = s.startsWith('-');
-  final body = neg ? s.substring(1) : s;
+void _writeCanonicalFloatString(StringBuffer sb, String s) {
+  final isNeg = s.startsWith('-');
+  final body = isNeg ? s.substring(1) : s;
   final eIdx = body.indexOf(RegExp('[eE]'));
-  if (eIdx < 0) return s;
-  final mantissa = body.substring(0, eIdx);
-  final exp = int.parse(body.substring(eIdx + 1));
-  final dotIdx = mantissa.indexOf('.');
+  final mant = eIdx < 0 ? body : body.substring(0, eIdx);
+  final rawExp = eIdx < 0 ? 0 : int.parse(body.substring(eIdx + 1));
+
+  final dotIdx = mant.indexOf('.');
   final digits = dotIdx < 0
-      ? mantissa
-      : mantissa.substring(0, dotIdx) + mantissa.substring(dotIdx + 1);
-  final intDigits = dotIdx < 0 ? mantissa.length : dotIdx;
-  final newDot = intDigits + exp;
-  final prefix = neg ? '-' : '';
-  if (newDot <= 0) {
-    return '${prefix}0.${'0' * (-newDot)}$digits';
+      ? mant
+      : mant.substring(0, dotIdx) + mant.substring(dotIdx + 1);
+  final dotPos = dotIdx < 0 ? mant.length : dotIdx;
+
+  var lead = 0;
+  while (lead < digits.length && digits.codeUnitAt(lead) == 48 /* '0' */) {
+    lead++;
   }
-  if (newDot >= digits.length) {
-    return '$prefix$digits${'0' * (newDot - digits.length)}';
+  if (lead == digits.length) {
+    sb.write(isNeg ? '-0' : '0');
+    return;
   }
-  return _stripTrailingDotZero(
-    '$prefix${digits.substring(0, newDot)}.${digits.substring(newDot)}',
-  );
+  final sciExp = rawExp + dotPos - lead - 1;
+  var end = digits.length;
+  while (end > lead + 1 && digits.codeUnitAt(end - 1) == 48 /* '0' */) {
+    end--;
+  }
+  final sig = digits.substring(lead, end);
+
+  if (isNeg) {
+    sb.write('-');
+  }
+  // Keep numbers inside [1e-6, 1e21) in non-scientific decimal notation (matching Go/JS).
+  if (sciExp >= -6 && sciExp <= 20) {
+    final pointPos = sciExp + 1;
+    if (pointPos <= 0) {
+      sb.write('0.');
+      for (var i = 0; i < -pointPos; i++) {
+        sb.write('0');
+      }
+      sb.write(sig);
+    } else if (pointPos >= sig.length) {
+      sb.write(sig);
+      for (var i = 0; i < pointPos - sig.length; i++) {
+        sb.write('0');
+      }
+    } else {
+      sb.write(sig.substring(0, pointPos));
+      sb.write('.');
+      sb.write(sig.substring(pointPos));
+    }
+  } else {
+    sb.write(sig[0]);
+    if (sig.length > 1) {
+      sb.write('.');
+      sb.write(sig.substring(1));
+    }
+    if (sciExp >= 0) {
+      sb.write('e+');
+    } else {
+      sb.write('e');
+    }
+    sb.write(sciExp);
+  }
 }
