@@ -734,7 +734,8 @@ void main() {
             '9941993d993999359931992d992999259921991d991999159911990d990999052103';
         final depth32 = Uint8List(depth32Hex.length ~/ 2);
         for (var i = 0; i < depth32.length; i++) {
-          depth32[i] = int.parse(depth32Hex.substring(i * 2, i * 2 + 2), radix: 16);
+          depth32[i] =
+              int.parse(depth32Hex.substring(i * 2, i * 2 + 2), radix: 16);
         }
 
         late final OmniBufSchema<_DepthTreeNode> schema;
