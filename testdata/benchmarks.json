@@ -13,29 +13,29 @@
       "results": [
         {
           "name": "OmniBuf (Generated)",
-          "nsPerOp": 642,
-          "opsPerSec": 1557632,
+          "nsPerOp": 635,
+          "opsPerSec": 1574803,
           "wireBytes": 365,
           "highlight": true,
           "baseline": true
         },
         {
           "name": "OmniBuf (Schema)",
-          "nsPerOp": 1211,
-          "opsPerSec": 825764,
+          "nsPerOp": 1208,
+          "opsPerSec": 827815,
           "wireBytes": 365,
           "highlight": true
         },
         {
           "name": "package:protobuf",
-          "nsPerOp": 3360,
-          "opsPerSec": 297619,
+          "nsPerOp": 2477,
+          "opsPerSec": 403714,
           "wireBytes": 343
         },
         {
           "name": "dart:convert (JSON)",
-          "nsPerOp": 8515,
-          "opsPerSec": 117440,
+          "nsPerOp": 7424,
+          "opsPerSec": 134698,
           "wireBytes": 803
         }
       ]
@@ -47,26 +47,26 @@
       "results": [
         {
           "name": "OmniBuf (Generated)",
-          "nsPerOp": 803,
-          "opsPerSec": 1245330,
+          "nsPerOp": 810,
+          "opsPerSec": 1234568,
           "highlight": true,
           "baseline": true
         },
         {
           "name": "OmniBuf (Schema)",
-          "nsPerOp": 2030,
-          "opsPerSec": 492611,
+          "nsPerOp": 2011,
+          "opsPerSec": 497265,
           "highlight": true
         },
         {
           "name": "package:protobuf",
-          "nsPerOp": 2248,
-          "opsPerSec": 444840
+          "nsPerOp": 2259,
+          "opsPerSec": 442674
         },
         {
           "name": "dart:convert (JSON)",
-          "nsPerOp": 4250,
-          "opsPerSec": 235294
+          "nsPerOp": 4228,
+          "opsPerSec": 236518
         }
       ]
     },
@@ -77,20 +77,20 @@
       "results": [
         {
           "name": "OmniBuf (Opaque)",
-          "nsPerOp": 299,
-          "opsPerSec": 3344482,
+          "nsPerOp": 330,
+          "opsPerSec": 3030303,
           "highlight": true,
           "baseline": true
         },
         {
           "name": "package:protobuf",
-          "nsPerOp": 2215,
-          "opsPerSec": 451467
+          "nsPerOp": 2238,
+          "opsPerSec": 446828
         },
         {
           "name": "dart:convert (JSON)",
-          "nsPerOp": 4205,
-          "opsPerSec": 237812
+          "nsPerOp": 4186,
+          "opsPerSec": 238892
         }
       ]
     },
@@ -101,20 +101,20 @@
       "results": [
         {
           "name": "OmniBuf (Opaque Splice)",
-          "nsPerOp": 1161,
-          "opsPerSec": 861326,
+          "nsPerOp": 1166,
+          "opsPerSec": 857633,
           "highlight": true,
           "baseline": true
         },
         {
           "name": "package:protobuf",
-          "nsPerOp": 4714,
-          "opsPerSec": 212134
+          "nsPerOp": 4716,
+          "opsPerSec": 212044
         },
         {
           "name": "dart:convert (JSON)",
-          "nsPerOp": 11469,
-          "opsPerSec": 87192
+          "nsPerOp": 11563,
+          "opsPerSec": 86483
         }
       ]
     },
@@ -125,22 +125,22 @@
       "results": [
         {
           "name": "OmniBuf (Generated)",
-          "nsPerOp": 38567,
-          "opsPerSec": 25929,
+          "nsPerOp": 38198,
+          "opsPerSec": 26179,
           "wireBytes": 39255,
           "highlight": true,
           "baseline": true
         },
         {
           "name": "package:protobuf",
-          "nsPerOp": 91042,
-          "opsPerSec": 10984,
+          "nsPerOp": 91559,
+          "opsPerSec": 10922,
           "wireBytes": 39229
         },
         {
           "name": "dart:convert (JSON)",
-          "nsPerOp": 143719,
-          "opsPerSec": 6958,
+          "nsPerOp": 144584,
+          "opsPerSec": 6916,
           "wireBytes": 39681
         }
       ]
@@ -152,20 +152,20 @@
       "results": [
         {
           "name": "OmniBuf (Opaque Splice)",
-          "nsPerOp": 30457,
-          "opsPerSec": 32833,
+          "nsPerOp": 31236,
+          "opsPerSec": 32014,
           "highlight": true,
           "baseline": true
         },
         {
           "name": "package:protobuf",
-          "nsPerOp": 67909,
-          "opsPerSec": 14726
+          "nsPerOp": 67519,
+          "opsPerSec": 14811
         },
         {
           "name": "dart:convert (JSON)",
-          "nsPerOp": 120838,
-          "opsPerSec": 8276
+          "nsPerOp": 120030,
+          "opsPerSec": 8331
         }
       ]
     }

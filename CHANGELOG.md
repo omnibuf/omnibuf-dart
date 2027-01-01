@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.7
+
+- Rejected non-finite floats in blind JSON output and aligned `float32` shortest round-trip decimal formatting.
+- Enforced `maxDepth = 32` across nested container encoders.
+- Enforced Field #0 presentation name collisions only on present fields per Spec §8.2.
+- Refreshed benchmark suite results.
+
 ## 0.1.6
 
 - Enforced `DecodeOptions.maxAllocBytes` across arrays, maps, and submessages in all decode tiers.
