@@ -63,22 +63,9 @@ class _BlindMsg {
       effective = SchemaMeta()..mergeFrom(meta!);
     }
 
-    // Check for duplicate non-empty Field #0 names assigned to distinct field numbers.
-    if (effective != null && effective.fields.length > 1) {
-      final seenNames = <String, int>{};
-      for (final entry in effective.fields.entries) {
-        final name = entry.value;
-        if (name.isEmpty) continue;
-        final prev = seenNames[name];
-        if (prev != null && prev != entry.key) {
-          throw OmniBufParseException(
-            'Field #0 name collision: "$name" assigned to fields #$prev and #${entry.key}',
-          );
-        }
-        seenNames[name] = entry.key;
-      }
-    }
-
+    // Spec §8.2: reject if two present fields resolve to the same name
+    // (evaluated after field_<N> fallback below; unused duplicate names in
+    // Field #0 are valid).
     final result = <String, Object?>{};
     final sortedNums = fields.keys.toList()..sort();
     for (final fnum in sortedNums) {
