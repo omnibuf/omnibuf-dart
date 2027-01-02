@@ -1282,7 +1282,7 @@ gen_conf.ConformanceResponse _handleProtobufTypes(
           req.omnibufPayload,
           encOpts,
         );
-      default:
+      case 'omnibuf.conformance.TestAllTypes':
         final dirty = PbTestAllTypes()
           ..setField(1, 123)
           ..setField(5, true)
@@ -1291,6 +1291,10 @@ gen_conf.ConformanceResponse _handleProtobufTypes(
         ProtobufOmniBufCodec.decodeInto(req.omnibufPayload, dirty);
         return gen_conf.ConformanceResponse(
           omnibufPayload: ProtobufOmniBufCodec.encode(dirty, options: encOpts),
+        );
+      default:
+        return gen_conf.ConformanceResponse(
+          skipped: 'unsupported protobuf message type: ${req.messageType}',
         );
     }
   } on OmniBufParseException catch (e) {
@@ -1495,7 +1499,7 @@ gen_conf.ConformanceResponse _handlePlugin(gen_conf.ConformanceRequest req) {
       return gen_conf.ConformanceResponse(
         omnibufPayload: dirty.encode(options: encOpts),
       );
-    } else {
+    } else if (req.messageType == 'omnibuf.conformance.TestAllTypes') {
       final dirty = gen_conf.TestAllTypes(
         f1Uint32: 123,
         f2Uint64: 456,
@@ -1603,6 +1607,10 @@ gen_conf.ConformanceResponse _handlePlugin(gen_conf.ConformanceRequest req) {
       _assertUnmutated(raw, rawSnapshot);
       return gen_conf.ConformanceResponse(
         omnibufPayload: dirty.encode(options: encOpts),
+      );
+    } else {
+      return gen_conf.ConformanceResponse(
+        skipped: 'unsupported plugin message type: ${req.messageType}',
       );
     }
   } on OmniBufParseException catch (e) {
